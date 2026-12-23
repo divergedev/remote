@@ -70,7 +70,7 @@ jobs:
           set -eu
           expo_json="$(npx expo-modules-autolinking resolve --platform android --json)"
           rn_json="$(npx expo-modules-autolinking react-native-config --platform android --json)"
-          for pkg in expo-secure-store expo-camera expo-notifications expo-local-authentication; do
+          for pkg in expo-secure-store expo-camera expo-notifications expo-local-authentication expo-screen-capture; do
             printf '%s' "${expo_json}" | jq -e --arg pkg "${pkg}" '.modules | any(.packageName == $pkg)' >/dev/null
           done
           if printf '%s' "${expo_json}" | jq -e '.modules | any(.packageName == "expo-updates")' >/dev/null; then
