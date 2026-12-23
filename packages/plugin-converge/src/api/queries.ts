@@ -257,17 +257,28 @@ export function useLeases() {
   });
 }
 
-export function useCatalogRepos(query = '') {
+export function useCatalogRepos(query = '', options?: { enabled?: boolean }) {
   const client = useConvergeClient();
   const prefix = useCellQueryKeyPrefix();
 
   return useQuery({
     queryKey: ['catalogRepos', ...prefix, query],
-    enabled: Boolean(client),
+    enabled: Boolean(client) && (options?.enabled ?? true),
     queryFn: async () => {
       const res = await client!.listCatalogRepos({ query });
       return res.repos;
     },
+  });
+}
+
+export function useWorkOrderOptions() {
+  const client = useConvergeClient();
+  const prefix = useCellQueryKeyPrefix();
+
+  return useQuery({
+    queryKey: ['workOrderOptions', ...prefix],
+    enabled: Boolean(client),
+    queryFn: () => client!.getWorkOrderOptions({}),
   });
 }
 
@@ -418,6 +429,9 @@ export interface SubmitWorkOrderInput {
   command: string;
   codemodOnly: boolean;
   allowAutoMerge: boolean;
+  driver: string;
+  model: string;
+  budgetCentsUsd: number;
 }
 
 export function useSubmitWorkOrder() {
@@ -444,6 +458,7 @@ export function useSubmitWorkOrder() {
             effectiveTier: input.tier,
             codemodOnly: input.codemodOnly,
             command: input.command,
+            model: input.model,
             order: create(WorkOrderSchema, {
               runId,
               kind: WorkOrderKind.TICKET,
@@ -456,6 +471,8 @@ export function useSubmitWorkOrder() {
               intentSummary: input.intentSummary,
               sourceRef: input.sourceRef,
               allowAutoMerge: input.allowAutoMerge,
+              driver: input.driver,
+              budgetCentsUsd: input.budgetCentsUsd,
             }),
           }),
         },
@@ -464,6 +481,7 @@ export function useSubmitWorkOrder() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['runs'] });
       void qc.invalidateQueries({ queryKey: ['inbox'] });
+      void qc.invalidateQueries({ queryKey: ['factorySummary'] });
     },
     onError,
   });
@@ -594,6 +612,7 @@ export function useEscalateRun() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['runs'] });
       void qc.invalidateQueries({ queryKey: ['inbox'] });
+      void qc.invalidateQueries({ queryKey: ['factorySummary'] });
     },
     onError,
   });

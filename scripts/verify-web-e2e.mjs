@@ -85,6 +85,7 @@ function buildMockResponse(rpcName) {
     fBool(13, true),
     fBool(14, true),
     fBool(16, true),
+    fInt(18, 1500),
     fBool(24, true),
   );
   const runSummary = msg(
@@ -256,6 +257,22 @@ function buildMockResponse(rpcName) {
     }
     case 'GetControlFlags':
       return Buffer.alloc(0);
+    case 'GetWorkOrderOptions': {
+      const model = (id, label, efforts) =>
+        msg(
+          fStr(1, id),
+          fStr(2, label),
+          fStr(3, 'google'),
+          ...efforts.map((e) => fMsg(4, msg(fStr(1, e), fStr(2, `${label} (${e})`)))),
+          fStr(5, 'agy'),
+        );
+      return msg(
+        fMsg(1, model('gemini-3.8-flash', 'Gemini 3.8 Flash', ['Low', 'Medium', 'High'])),
+        fMsg(1, model('gemini-3.1-pro', 'Gemini 3.1 Pro', ['Low', 'High'])),
+        fStr(2, 'Gemini 3.8 Flash (Low)'),
+        fInt(3, 1500),
+      );
+    }
     case 'GetFactorySummary':
       return msg(fMsg(1, msg(fInt(1, 1), fInt(4, 1), fInt(7, 1))));
     case 'ListConnectedOAuth': {
@@ -623,6 +640,16 @@ try {
     opsText.includes('gitlab') &&
     opsText.includes('Connected (auto-refresh)') &&
     opsText.includes('Connect Figma');
+  await page.getByRole('radio', { name: 'Gemini 3.1 Pro' }).click();
+  await page.getByRole('radio', { name: 'High' }).click();
+  report.checks.workOrderOptions =
+    (await page.getByRole('radio', { name: 'High' }).getAttribute('aria-checked')) === 'true' &&
+    (await page.getByRole('radio', { name: 'Medium' }).count()) === 0 &&
+    (await page.getByLabel('Work order budget limit in US dollars').inputValue()) === '15';
+  await page.getByRole('button', { name: 'Advanced options' }).click();
+  if (process.env.E2E_SCREENSHOT_DIR) {
+    await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/ops-${engineName}.png`, fullPage: true });
+  }
   await runAxe(page, 'desktop-ops');
 
   // 6. Mobile viewport check on Ops & Inbox
