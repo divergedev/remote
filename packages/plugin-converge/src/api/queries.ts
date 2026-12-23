@@ -4,8 +4,12 @@ import { create } from '@bufbuild/protobuf';
 import { createClient, type Client } from '@connectrpc/connect';
 import type { Timestamp } from '@bufbuild/protobuf/wkt';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { parseConvergeError } from '@divergedev/remote-core';
-import { createConvergeTransport } from '@divergedev/remote-core';
+import {
+  assertAllowedUploadContentType,
+  assertNoSensitiveData,
+  createConvergeTransport,
+  parseConvergeError,
+} from '@divergedev/remote-core';
 import {
   AutonomyTier,
   Priority,
@@ -424,6 +428,13 @@ export function useSubmitWorkOrder() {
   return useMutation({
     mutationFn: async (input: SubmitWorkOrderInput) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({
+        runId: input.runId,
+        intentSummary: input.intentSummary,
+        sourceRef: input.sourceRef,
+        command: input.command,
+        repoPath: input.repoPath,
+      });
       const runId = input.runId?.trim() || generateWorkOrderRunId();
       return client.submitWorkOrder({
         spec: {
@@ -466,6 +477,7 @@ export function useAbortTask() {
   return useMutation({
     mutationFn: async (input: { workflowId: string; reason: string; actor?: string }) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({ reason: input.reason });
       return client.abortTask(input);
     },
     onSuccess: () => {
@@ -511,6 +523,7 @@ export function useCommentOnChange() {
       requestChanges: boolean;
     }) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({ filePath: input.filePath, body: input.body });
       return client.commentOnChange(input);
     },
     onError,
@@ -549,6 +562,12 @@ export function useProposeFactoryRule() {
       rationale: string;
     }) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({
+        title: input.title,
+        category: input.category,
+        ruleMarkdown: input.ruleMarkdown,
+        rationale: input.rationale,
+      });
       return client.proposeFactoryRule(input);
     },
     onError,
@@ -568,6 +587,7 @@ export function useEscalateRun() {
       reason: string;
     }) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({ reason: input.reason });
       return client.escalateRun(input);
     },
     onSuccess: () => {
@@ -597,6 +617,11 @@ export function useCreateMission() {
       templateId?: string;
     }) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({
+        title: input.title,
+        initialPrompt: input.initialPrompt,
+        targetRepos: input.targetRepos.join(','),
+      });
       return client.createMission({
         title: input.title,
         initialPrompt: input.initialPrompt,
@@ -632,6 +657,11 @@ export function useSaveTemplate() {
       promptTemplate: string;
     }) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({
+        name: input.name,
+        description: input.description,
+        promptTemplate: input.promptTemplate,
+      });
       return client.saveTemplate({
         template: create(MissionTemplateSchema, input),
       });
@@ -651,6 +681,7 @@ export function useSendMissionChat() {
   return useMutation({
     mutationFn: async (input: { missionId: string; bodyMarkdown: string }) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({ bodyMarkdown: input.bodyMarkdown });
       return client.sendMissionChat(input);
     },
     onSuccess: () => {
@@ -673,6 +704,7 @@ export function useAnswerClarification() {
       freeTextAnswer?: string;
     }) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({ freeTextAnswer: input.freeTextAnswer });
       return client.answerClarification(input);
     },
     onSuccess: () => {
@@ -694,15 +726,31 @@ export function useAttachMissionSource() {
       url: string;
       title: string;
       content: string;
+      contentType?: string;
+      data?: Uint8Array;
     }) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      const resolvedContentType = input.contentType ?? (input.content ? 'text/plain' : '');
+      assertAllowedUploadContentType(resolvedContentType, Boolean(input.data?.length));
+      const dataText =
+        input.data?.length &&
+        (resolvedContentType.startsWith('text/') || resolvedContentType === 'application/json')
+          ? new TextDecoder().decode(input.data)
+          : undefined;
+      assertNoSensitiveData({
+        url: input.url,
+        title: input.title,
+        content: input.content,
+        attachment: dataText,
+      });
       return client.attachMissionSource({
         missionId: input.missionId,
         kind: input.kind,
         url: input.url,
         title: input.title,
         content: input.content,
-        contentType: input.content ? 'text/plain' : '',
+        contentType: resolvedContentType,
+        ...(input.data ? { data: input.data } : {}),
       });
     },
     onSuccess: () => {
@@ -769,6 +817,7 @@ export function useRevisePlan() {
   return useMutation({
     mutationFn: async (input: { missionId: string; feedback: string }) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({ feedback: input.feedback });
       return client.revisePlan(input);
     },
     onSuccess: () => {
@@ -792,6 +841,7 @@ export function useCreateReviewThread() {
       body: string;
     }) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({ anchorRef: input.anchorRef, body: input.body });
       return client.createReviewThread(input);
     },
     onSuccess: () => {
@@ -815,6 +865,7 @@ export function useSteerTask() {
       forkFromCell?: string;
     }) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({ instructions: input.instructions });
       return client.steerTask(input);
     },
     onSuccess: () => {
@@ -862,6 +913,7 @@ export function useControlRollout() {
       reason: string;
     }) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({ reason: input.reason });
       return client.controlRollout(input);
     },
     onSuccess: () => {

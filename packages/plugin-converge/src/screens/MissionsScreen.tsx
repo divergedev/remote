@@ -20,8 +20,7 @@ import {
 } from '../api/queries';
 import { AutonomyTier } from '../gen/converge/v1/converge_pb';
 import { MissionLane, MissionState, type MissionTemplate } from '../gen/converge/v1/mission_pb';
-import { useUIStore } from '@divergedev/remote-core';
-import { useTheme } from '@divergedev/remote-core';
+import { useUIStore, useTheme, ZERO_PHI_TEXT_INPUT_PROPS } from '@divergedev/remote-core';
 
 export default function MissionsScreen() {
   const theme = useTheme();
@@ -230,6 +229,7 @@ export default function MissionsScreen() {
           >
             <Text style={[styles.heading, { color: theme.text }]}>Create Mission</Text>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={title}
               onChangeText={setTitle}
               placeholder="Mission title"
@@ -247,6 +247,7 @@ export default function MissionsScreen() {
               style={[styles.input, { borderColor: theme.border, color: theme.text }]}
             />
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={prompt}
               onChangeText={setPrompt}
               placeholder="Initial problem statement"
@@ -299,6 +300,7 @@ export default function MissionsScreen() {
           >
             <Text style={[styles.heading, { color: theme.text }]}>Save Mission Template</Text>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={tplName}
               onChangeText={setTplName}
               placeholder="Template name"
@@ -307,6 +309,7 @@ export default function MissionsScreen() {
               style={[styles.input, { borderColor: theme.border, color: theme.text }]}
             />
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={tplDesc}
               onChangeText={setTplDesc}
               placeholder="Short description"
@@ -324,6 +327,7 @@ export default function MissionsScreen() {
               style={[styles.input, { borderColor: theme.border, color: theme.text }]}
             />
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={tplPrompt}
               onChangeText={setTplPrompt}
               placeholder="Prompt template"

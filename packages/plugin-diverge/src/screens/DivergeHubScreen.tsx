@@ -14,6 +14,7 @@ import {
   openAuthUrl,
   SessionErrorBanner,
   useTheme,
+  ZERO_PHI_TEXT_INPUT_PROPS,
   type PluginRouteProps,
 } from '@divergedev/remote-core';
 import {
@@ -405,6 +406,7 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
                 </View>
                 <View style={styles.guideRow}>
                   <TextInput
+                    {...ZERO_PHI_TEXT_INPUT_PROPS}
                     value={guideText}
                     onChangeText={(txt) =>
                       setGuideTextByKey((prev) => ({ ...prev, [key]: txt }))

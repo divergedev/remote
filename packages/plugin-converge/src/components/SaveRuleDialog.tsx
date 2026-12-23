@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useTheme } from '@divergedev/remote-core';
+import { useTheme, ZERO_PHI_TEXT_INPUT_PROPS } from '@divergedev/remote-core';
 
 export interface SaveRuleInput {
   missionId: string;
@@ -89,6 +89,7 @@ export function SaveRuleDialog({
 
             <Text style={[styles.label, { color: theme.text }]}>Rule Title</Text>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={title}
               onChangeText={setTitle}
               accessibilityLabel="Rule title"
@@ -134,6 +135,7 @@ export function SaveRuleDialog({
 
             <Text style={[styles.label, { color: theme.text }]}>Rationale</Text>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={rationale}
               onChangeText={setRationale}
               accessibilityLabel="Rule rationale"
@@ -142,6 +144,7 @@ export function SaveRuleDialog({
 
             <Text style={[styles.label, { color: theme.text }]}>Rule Markdown</Text>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={ruleMarkdown}
               onChangeText={setRuleMarkdown}
               multiline

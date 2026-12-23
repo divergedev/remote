@@ -4,6 +4,7 @@ import { DurationSchema } from '@bufbuild/protobuf/wkt';
 import { createClient, type Client } from '@connectrpc/connect';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  assertNoSensitiveData,
   createRemoteTransport,
   parseConvergeError,
   useSessionStore,
@@ -239,6 +240,7 @@ export function useGuideDivergeTask() {
       if (!clients) {
         throw new Error('No Diverge endpoint paired.');
       }
+      assertNoSensitiveData({ message: input.message });
       return clients.agentTasks.guideTask({
         namespace: input.namespace,
         name: input.name,

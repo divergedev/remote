@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { fireEvent, render } from '@testing-library/react-native';
 import React from 'react';
 import { Platform } from 'react-native';
+import * as ScreenCapture from 'expo-screen-capture';
 import { PrivacyVeil } from '@divergedev/remote-core/components/PrivacyVeil';
 import { BIOMETRIC_IDLE_TIMEOUT_MS, useSessionStore } from '@divergedev/remote-core/stores/session-store';
 import { useUIStore } from '@divergedev/remote-core/stores/ui-store';
@@ -119,5 +120,12 @@ describe('PrivacyVeil, biometric idle timeout, and RAM cache purge', () => {
     expect(useUIStore.getState().missionDrafts).toEqual({});
     expect(useSessionStore.getState().activeCellUrl).toBe(US_CELL.apiBaseUrl);
     expect(useSessionStore.getState().sessionEpoch).toBe(epochBeforeRemove + 1);
+  });
+
+  it('exposes expo-screen-capture prevent/allow hooks on native without throwing', async () => {
+    await expect(ScreenCapture.preventScreenCaptureAsync()).resolves.toBeUndefined();
+    await expect(ScreenCapture.allowScreenCaptureAsync()).resolves.toBeUndefined();
+    expect(ScreenCapture.preventScreenCaptureAsync).toHaveBeenCalledTimes(1);
+    expect(ScreenCapture.allowScreenCaptureAsync).toHaveBeenCalledTimes(1);
   });
 });
