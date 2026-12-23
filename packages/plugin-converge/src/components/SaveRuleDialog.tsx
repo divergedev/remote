@@ -18,7 +18,7 @@ export interface SaveRuleDialogProps {
   workflowId?: string;
   defaultRepo?: string;
   loading: boolean;
-  onSubmit: (input: SaveRuleInput) => Promise<void>;
+  onSubmit: (input: SaveRuleInput) => Promise<boolean | void>;
   onCancel: () => void;
 }
 
@@ -48,7 +48,7 @@ export function SaveRuleDialog({
     if (!title.trim() || !ruleMarkdown.trim()) {
       return;
     }
-    await onSubmit({
+    const ok = await onSubmit({
       missionId,
       workflowId,
       title: title.trim(),
@@ -57,9 +57,11 @@ export function SaveRuleDialog({
       ruleMarkdown: ruleMarkdown.trim(),
       rationale: rationale.trim(),
     });
-    setTitle('');
-    setRuleMarkdown('');
-    setRationale('');
+    if (ok !== false) {
+      setTitle('');
+      setRuleMarkdown('');
+      setRationale('');
+    }
   };
 
   return (

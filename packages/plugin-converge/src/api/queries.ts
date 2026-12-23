@@ -5,9 +5,9 @@ import { createClient, type Client } from '@connectrpc/connect';
 import type { Timestamp } from '@bufbuild/protobuf/wkt';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  assertAllowedUploadContentType,
   assertNoSensitiveData,
   createConvergeTransport,
+  decodeAllowedAttachmentBytes,
   parseConvergeError,
 } from '@divergedev/remote-core';
 import {
@@ -565,6 +565,7 @@ export function useProposeFactoryRule() {
       assertNoSensitiveData({
         title: input.title,
         category: input.category,
+        targetRepo: input.targetRepo,
         ruleMarkdown: input.ruleMarkdown,
         rationale: input.rationale,
       });
@@ -660,6 +661,7 @@ export function useSaveTemplate() {
       assertNoSensitiveData({
         name: input.name,
         description: input.description,
+        targetRepos: input.targetRepos.join(','),
         promptTemplate: input.promptTemplate,
       });
       return client.saveTemplate({
@@ -731,12 +733,9 @@ export function useAttachMissionSource() {
     }) => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
       const resolvedContentType = input.contentType ?? (input.content ? 'text/plain' : '');
-      assertAllowedUploadContentType(resolvedContentType, Boolean(input.data?.length));
-      const dataText =
-        input.data?.length &&
-        (resolvedContentType.startsWith('text/') || resolvedContentType === 'application/json')
-          ? new TextDecoder().decode(input.data)
-          : undefined;
+      const dataText = input.data?.length
+        ? decodeAllowedAttachmentBytes(input.data, resolvedContentType)
+        : undefined;
       assertNoSensitiveData({
         url: input.url,
         title: input.title,

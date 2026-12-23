@@ -13,7 +13,7 @@ export interface EscalateRunDialogProps {
   open: boolean;
   workflowId: string;
   loading: boolean;
-  onSubmit: (input: EscalateRunInput) => Promise<void>;
+  onSubmit: (input: EscalateRunInput) => Promise<boolean | void>;
   onCancel: () => void;
 }
 
@@ -41,13 +41,15 @@ export function EscalateRunDialog({
       return;
     }
     const parsedTopUp = Number.parseInt(budgetTopUp, 10);
-    await onSubmit({
+    const ok = await onSubmit({
       workflowId,
       targetRungId,
       budgetTopUpCentsUsd: Number.isFinite(parsedTopUp) && parsedTopUp > 0 ? parsedTopUp : 0,
       reason: reason.trim(),
     });
-    setReason('');
+    if (ok !== false) {
+      setReason('');
+    }
   };
 
   return (

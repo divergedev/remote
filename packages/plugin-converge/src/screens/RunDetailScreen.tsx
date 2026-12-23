@@ -718,8 +718,10 @@ export default function RunWorkbenchScreen() {
             const res = await proposeRule.mutateAsync(input);
             setRuleResult(res);
             setRuleDlgOpen(false);
+            return true;
           } catch {
             // Keep dialog open; error is surfaced via SessionErrorBanner.
+            return false;
           }
         }}
       />
@@ -734,8 +736,10 @@ export default function RunWorkbenchScreen() {
             const res = await escalateRun.mutateAsync(input);
             setEscalateResult(res);
             setEscalateDlgOpen(false);
+            return true;
           } catch {
             // Keep dialog open; error is surfaced via SessionErrorBanner.
+            return false;
           }
         }}
       />

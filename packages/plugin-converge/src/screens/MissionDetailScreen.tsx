@@ -927,8 +927,10 @@ export default function MissionWorkspaceScreen() {
             const res = await proposeRule.mutateAsync(input);
             setRuleResult(res);
             setRuleOpen(false);
+            return true;
           } catch {
             // Keep dialog open; error is surfaced via SessionErrorBanner.
+            return false;
           }
         }}
       />
