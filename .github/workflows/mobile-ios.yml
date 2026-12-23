@@ -51,6 +51,22 @@ jobs:
           cache-dependency-path: package-lock.json
       - name: Install workspace dependencies
         run: npm ci --legacy-peer-deps
+      - name: Verify Expo and RN native autolinking
+        working-directory: apps/remote
+        run: |
+          set -eu
+          expo_json="$(npx expo-modules-autolinking resolve --platform ios --json)"
+          rn_json="$(npx expo-modules-autolinking react-native-config --platform ios --json)"
+          for pkg in expo-secure-store expo-camera expo-notifications expo-local-authentication; do
+            printf '%s' "${expo_json}" | jq -e --arg pkg "${pkg}" '.modules | any(.packageName == $pkg)' >/dev/null
+          done
+          if printf '%s' "${expo_json}" | jq -e '.modules | any(.packageName == "expo-updates")' >/dev/null; then
+            echo "Unexpected expo-updates module linked" >&2
+            exit 1
+          fi
+          for pkg in react-native-screens react-native-safe-area-context; do
+            printf '%s' "${rn_json}" | jq -e --arg pkg "${pkg}" '.dependencies[$pkg] != null' >/dev/null
+          done
       - name: Prebuild iOS native project
         working-directory: apps/remote
         run: npx expo prebuild --platform ios --clean --no-install
