@@ -79,6 +79,12 @@ jest.mock('expo-device', () => ({
   isDevice: false,
 }));
 
+jest.mock('expo-screen-capture', () => ({
+  preventScreenCaptureAsync: jest.fn(async () => undefined),
+  allowScreenCaptureAsync: jest.fn(async () => undefined),
+  usePreventScreenCapture: jest.fn(),
+}));
+
 jest.mock('expo-notifications', () => ({
   AndroidImportance: { HIGH: 4 },
   AndroidNotificationVisibility: { PRIVATE: 0 },

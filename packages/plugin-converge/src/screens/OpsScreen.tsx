@@ -19,7 +19,7 @@ import {
 } from '../api/queries';
 import { SlideToConfirm } from '@divergedev/remote-core';
 import { AutonomyTier, Priority } from '../gen/converge/v1/converge_pb';
-import { useTheme } from '@divergedev/remote-core';
+import { useTheme, ZERO_PHI_TEXT_INPUT_PROPS } from '@divergedev/remote-core';
 
 const TIERS = [
   { value: AutonomyTier.AUTONOMY_TIER_0_AUTOMATED, label: 'Tier 0' },
@@ -447,6 +447,7 @@ export default function OpsScreen() {
           })}
         </View>
         <TextInput
+          {...ZERO_PHI_TEXT_INPUT_PROPS}
           value={woSource}
           onChangeText={setWoSource}
           placeholder="Source reference (optional)"
@@ -455,6 +456,7 @@ export default function OpsScreen() {
           style={[styles.input, { borderColor: theme.border, color: theme.text }]}
         />
         <TextInput
+          {...ZERO_PHI_TEXT_INPUT_PROPS}
           value={woCommand}
           onChangeText={setWoCommand}
           placeholder="Command override (optional)"
@@ -464,6 +466,7 @@ export default function OpsScreen() {
           style={[styles.input, { borderColor: theme.border, color: theme.text }]}
         />
         <TextInput
+          {...ZERO_PHI_TEXT_INPUT_PROPS}
           value={woIntent}
           onChangeText={setWoIntent}
           placeholder="Intent summary"

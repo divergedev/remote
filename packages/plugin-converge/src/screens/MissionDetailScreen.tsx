@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { PluginSlots } from '@divergedev/remote-core';
+import { PluginSlots, ZERO_PHI_TEXT_INPUT_PROPS } from '@divergedev/remote-core';
 import {
   formatTimestamp,
   useAnswerClarification,
@@ -286,6 +286,7 @@ export default function MissionWorkspaceScreen() {
                     </View>
                     <View style={styles.row}>
                       <TextInput
+                        {...ZERO_PHI_TEXT_INPUT_PROPS}
                         value={freeText}
                         onChangeText={(text) => setFreeTextByQ((prev) => ({ ...prev, [q.id]: text }))}
                         placeholder="Freeform clarification answer..."
@@ -335,6 +336,7 @@ export default function MissionWorkspaceScreen() {
             ))}
 
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={draft}
               onChangeText={(text) => setDraft(missionId, text)}
               placeholder="Reply to mission planner..."
@@ -412,6 +414,7 @@ export default function MissionWorkspaceScreen() {
               })}
             </View>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={sourceUrl}
               onChangeText={setSourceUrl}
               editable={!attachSource.isPending}
@@ -426,6 +429,7 @@ export default function MissionWorkspaceScreen() {
               style={[styles.input, { borderColor: theme.border, color: theme.text }]}
             />
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={sourceTitle}
               onChangeText={setSourceTitle}
               editable={!attachSource.isPending}
@@ -447,6 +451,7 @@ export default function MissionWorkspaceScreen() {
               </>
             ) : (
               <TextInput
+                {...ZERO_PHI_TEXT_INPUT_PROPS}
                 value={sourceContent}
                 onChangeText={setSourceContent}
                 editable={!attachSource.isPending}
@@ -657,6 +662,7 @@ export default function MissionWorkspaceScreen() {
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Text style={[styles.sectionTitle, { color: theme.text }]}>Revise Plan</Text>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={reviseFeedback}
               onChangeText={setReviseFeedback}
               placeholder="Provide feedback to revise the plan..."
@@ -750,6 +756,7 @@ export default function MissionWorkspaceScreen() {
               })}
             </View>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={anchorRef}
               onChangeText={setAnchorRef}
               placeholder="Anchor ref (e.g. pkg/api/mission.go:42)"
@@ -766,6 +773,7 @@ export default function MissionWorkspaceScreen() {
               style={[styles.input, { borderColor: theme.border, color: theme.text }]}
             />
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={threadBody}
               onChangeText={setThreadBody}
               placeholder="Review comment"
@@ -816,6 +824,7 @@ export default function MissionWorkspaceScreen() {
               style={[styles.input, { borderColor: theme.border, color: theme.text }]}
             />
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={steerInstructions}
               onChangeText={setSteerInstructions}
               placeholder="Fix instructions"
@@ -849,6 +858,7 @@ export default function MissionWorkspaceScreen() {
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             <Text style={[styles.sectionTitle, { color: theme.text }]}>Rollout Wave Controls</Text>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={rolloutReason}
               onChangeText={setRolloutReason}
               accessibilityLabel="Rollout control reason"

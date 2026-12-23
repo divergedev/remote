@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useTheme } from '@divergedev/remote-core';
+import { useTheme, ZERO_PHI_TEXT_INPUT_PROPS } from '@divergedev/remote-core';
 
 export interface EscalateRunInput {
   workflowId: string;
@@ -112,6 +112,7 @@ export function EscalateRunDialog({
 
             <Text style={[styles.label, { color: theme.text }]}>Escalation Reason</Text>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={reason}
               onChangeText={setReason}
               placeholder="Explain why higher rung is needed"

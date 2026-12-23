@@ -1,4 +1,5 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { ClientDlpBlockedError } from '../utils/dlp-guard';
 
 export type ConvergeErrorKind =
   | 'NETBIRD_OR_CELL_UNREACHABLE'
@@ -8,6 +9,7 @@ export type ConvergeErrorKind =
   | 'PASSKEY_REQUIRED'
   | 'FRESH_AUTH_REQUIRED'
   | 'PERMISSION_DENIED'
+  | 'DLP_BLOCKED'
   | 'RATE_LIMITED'
   | 'INTERNAL';
 
@@ -44,6 +46,17 @@ export function extractConfirmationUrl(rawMessage: string): string | undefined {
 }
 
 export function parseConvergeError(err: unknown): ParsedConvergeError {
+  if (err instanceof ClientDlpBlockedError) {
+    return {
+      kind: 'DLP_BLOCKED',
+      code: err.code,
+      message: err.message,
+      retryable: false,
+      requiresStepUp: false,
+      requiresPasskey: false,
+    };
+  }
+
   const rawMessage =
     err instanceof ConnectError
       ? err.rawMessage || err.message
@@ -55,6 +68,25 @@ export function parseConvergeError(err: unknown): ParsedConvergeError {
   const connectCode = err instanceof ConnectError ? err.code : undefined;
   const codeLabel = connectCode !== undefined ? (Code[connectCode] ?? String(connectCode)) : 'UNKNOWN';
   const confirmationUrl = extractConfirmationUrl(rawMessage);
+
+  // Client or server DLP/PHI boundary rejection (never echo raw user text).
+  if (
+    upper.includes('CLIENT_DLP_BLOCKED') ||
+    upper.includes('DLP_VIOLATION') ||
+    upper.includes('REJECTED BY DLP') ||
+    upper.includes('BLOCKED BY DLP') ||
+    upper.includes('ERR_DLP') ||
+    upper.includes('TIER_3_RAW_PHI')
+  ) {
+    return {
+      kind: 'DLP_BLOCKED',
+      code: 'DLP_BLOCKED',
+      message: 'Blocked by sensitive data policy. Remove secrets, PII, or clinical data before retrying.',
+      retryable: false,
+      requiresStepUp: false,
+      requiresPasskey: false,
+    };
+  }
 
   // Explicit redirect blocking (`redirect: 'error'` on native when hitting an unexpected SSO 302).
   if (

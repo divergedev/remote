@@ -21,4 +21,5 @@ export * from './components/QrScannerPanel';
 export * from './components/SessionErrorBanner';
 export * from './components/SlideToConfirm';
 export * from './utils/coordinates';
+export * from './utils/dlp-guard';
 export * from './utils/open-auth-url';

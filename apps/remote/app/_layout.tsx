@@ -59,6 +59,31 @@ function RemoteShell() {
   }, [markBackgrounded, markForegrounded]);
 
   useEffect(() => {
+    if (Platform.OS === 'web') {
+      return;
+    }
+    let active = true;
+    let mod: typeof import('expo-screen-capture') | null = null;
+    void import('expo-screen-capture')
+      .then((screenCapture) => {
+        if (!active) {
+          return;
+        }
+        mod = screenCapture;
+        return screenCapture.preventScreenCaptureAsync();
+      })
+      .catch(() => {
+        // Ignore on unsupported simulators or environments lacking native module support.
+      });
+    return () => {
+      active = false;
+      if (mod) {
+        void mod.allowScreenCaptureAsync().catch(() => {});
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     const handleUrl = (url: string | null) => {
       if (!url) {
         return;

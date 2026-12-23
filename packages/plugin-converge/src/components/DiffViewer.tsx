@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { CommentOnChangeResponse, RunDiff } from '../gen/converge/v1/studio_pb';
-import { useTheme, type ThemeTokens } from '@divergedev/remote-core';
+import { useTheme, ZERO_PHI_TEXT_INPUT_PROPS, type ThemeTokens } from '@divergedev/remote-core';
 
 export type DiffLineKind = 'add' | 'del' | 'hunk' | 'meta' | 'ctx';
 
@@ -254,6 +254,7 @@ export function DiffViewer({
                     />
 
                     <TextInput
+                      {...ZERO_PHI_TEXT_INPUT_PROPS}
                       value={bodyInput}
                       onChangeText={(text) => {
                         setBodyInput(text);
