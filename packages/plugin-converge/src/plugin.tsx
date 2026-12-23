@@ -1,5 +1,6 @@
 import React from 'react';
 import { SessionErrorBanner, type RemotePlugin } from '@divergedev/remote-core';
+import { NewTaskButton } from './components/NewTaskButton';
 import { useCallerIdentity } from './api/queries';
 import {
   unregisterPushDeviceForCell,
@@ -28,13 +29,14 @@ export const convergePlugin: RemotePlugin = {
   name: 'Converge',
   plane: 'converge',
   tabs: [
-    { id: 'inbox', href: '/(tabs)/inbox', match: '/inbox', label: 'Inbox', order: 10 },
-    { id: 'missions', href: '/(tabs)/missions', match: '/missions', label: 'Missions', order: 20 },
-    { id: 'floor', href: '/(tabs)/floor', match: '/floor', label: 'Floor', order: 30 },
-    { id: 'catalog', href: '/(tabs)/catalog', match: '/catalog', label: 'Catalog', order: 40 },
-    { id: 'ops', href: '/(tabs)/ops', match: '/ops', label: 'Ops', order: 50 },
+    { id: 'floor', href: '/(tabs)/floor', match: '/floor', label: 'Runs', order: 10 },
+    { id: 'inbox', href: '/(tabs)/inbox', match: '/inbox', label: 'To review', order: 20 },
+    { id: 'missions', href: '/(tabs)/missions', match: '/missions', label: 'Projects', order: 30 },
+    { id: 'catalog', href: '/(tabs)/catalog', match: '/catalog', label: 'Repositories', order: 40 },
+    { id: 'ops', href: '/(tabs)/ops', match: '/ops', label: 'Admin', order: 50 },
   ],
-  deepLinkPrefixes: ['/inbox', '/missions', '/runs', '/floor', '/catalog', '/ops'],
+  slots: [{ id: 'converge-new-task', slot: 'header.actions', order: 10, component: NewTaskButton }],
+  deepLinkPrefixes: ['/new-task', '/inbox', '/missions', '/runs', '/floor', '/catalog', '/ops'],
   RootBridge: ConvergePushBridge,
   SessionBanner: ConvergeSessionBanner,
   onCellUnpair: async (cell) => {

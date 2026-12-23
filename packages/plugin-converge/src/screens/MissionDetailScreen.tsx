@@ -209,7 +209,7 @@ export default function MissionWorkspaceScreen() {
 
       <View
         accessibilityRole="tablist"
-        accessibilityLabel="Mission workspace views"
+        accessibilityLabel="Project workspace views"
         style={[styles.tabBar, { borderColor: theme.border, backgroundColor: theme.surface }]}
       >
         {WORKSPACE_TABS.map((tab) => {
@@ -342,7 +342,7 @@ export default function MissionWorkspaceScreen() {
               placeholder="Reply to mission planner..."
               placeholderTextColor={theme.textMuted}
               multiline
-              accessibilityLabel="Mission chat message"
+              accessibilityLabel="Project chat message"
               style={[styles.textarea, { borderColor: theme.border, color: theme.text }]}
             />
             <Pressable

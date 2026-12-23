@@ -14,7 +14,7 @@ export default function CatalogScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text accessibilityRole="header" style={[styles.heading, { color: theme.text }]}>
-        Catalog & Leases
+        Repositories
       </Text>
 
       <TextInput
@@ -29,7 +29,6 @@ export default function CatalogScreen() {
         ]}
       />
 
-      <Text style={[styles.sectionTitle, { color: theme.text }]}>Repositories</Text>
       {loadingRepos ? (
         <ActivityIndicator color={theme.primary} />
       ) : repos.length === 0 ? (
@@ -48,11 +47,11 @@ export default function CatalogScreen() {
         ))
       )}
 
-      <Text style={[styles.sectionTitle, { color: theme.text }]}>Active Leases</Text>
+      <Text style={[styles.sectionTitle, { color: theme.text }]}>Repositories in use</Text>
       {loadingLeases ? (
         <ActivityIndicator color={theme.primary} />
       ) : leases.length === 0 ? (
-        <Text style={{ color: theme.textMuted, fontSize: 13 }}>No active repository leases.</Text>
+        <Text style={{ color: theme.textMuted, fontSize: 13 }}>No run is using a repository right now.</Text>
       ) : (
         leases.map((l) => (
           <View
@@ -61,7 +60,7 @@ export default function CatalogScreen() {
           >
             <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>{l.repoPath}</Text>
             <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-              Holder: {l.holderWorkflowId || '—'} · Team: {l.team || '—'}
+              Used by: {l.holderWorkflowId || '—'} · Team: {l.team || '—'}
             </Text>
           </View>
         ))

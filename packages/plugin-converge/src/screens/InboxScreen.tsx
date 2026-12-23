@@ -12,6 +12,7 @@ import { useRouter } from 'expo-router';
 import { formatTimestamp, useActionInbox } from '../api/queries';
 import { useSessionStore } from '@divergedev/remote-core';
 import { useTheme } from '@divergedev/remote-core';
+import { RunStatePill } from '../components/RunStatePill';
 
 export default function InboxScreen() {
   const theme = useTheme();
@@ -43,15 +44,15 @@ export default function InboxScreen() {
       <View style={styles.topRow}>
         <View style={{ flex: 1 }}>
           <Text accessibilityRole="header" style={[styles.heading, { color: theme.text }]}>
-            Action Inbox
+            To review
           </Text>
           <Text style={[styles.hint, { color: theme.textMuted }]}>
-            Runs awaiting human review, plan approval, or escalation intervention.
+            Runs that need your approval or your help.
           </Text>
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Refresh Inbox"
+          accessibilityLabel="Refresh reviews"
           disabled={isLoading || isRefetching}
           onPress={() => void refetch()}
           style={[styles.secondaryBtn, { borderColor: theme.border, backgroundColor: theme.surface }]}
@@ -65,7 +66,7 @@ export default function InboxScreen() {
       ) : items.length === 0 ? (
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <Text style={[styles.hint, { color: theme.textMuted }]}>
-            No runs are currently waiting on human action in your scope.
+            Nothing needs your review.
           </Text>
         </View>
       ) : (
@@ -74,7 +75,6 @@ export default function InboxScreen() {
           if (!run) {
             return null;
           }
-          const isDanger = run.state === 'ESCALATED';
           return (
             <View
               key={run.workflowId}
@@ -82,22 +82,7 @@ export default function InboxScreen() {
             >
               <View style={styles.cardHeader}>
                 <Text style={[styles.workflowId, { color: theme.text }]}>{run.workflowId}</Text>
-                <View
-                  style={[
-                    styles.pill,
-                    { backgroundColor: isDanger ? theme.dangerBg : theme.warnBg },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      color: isDanger ? theme.dangerText : theme.warnText,
-                      fontSize: 11,
-                      fontWeight: '700',
-                    }}
-                  >
-                    {run.state || 'UNKNOWN'}
-                  </Text>
-                </View>
+                <RunStatePill state={run.state} />
               </View>
               <Text style={[styles.meta, { color: theme.textMuted }]}>{run.repoPath}</Text>
               <Text style={[styles.meta, { color: theme.textMuted }]}>
@@ -109,12 +94,12 @@ export default function InboxScreen() {
               </Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Open workbench for ${run.workflowId}`}
+                accessibilityLabel={`Review ${run.workflowId}`}
                 onPress={() => router.push(`/runs/${encodeURIComponent(run.workflowId)}` as never)}
                 style={[styles.openBtn, { backgroundColor: theme.primary }]}
               >
                 <Text style={{ color: theme.primaryText, fontWeight: '700', fontSize: 13 }}>
-                  Open Workbench
+                  Review
                 </Text>
               </Pressable>
             </View>
@@ -169,11 +154,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     flex: 1,
-  },
-  pill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
   },
   meta: {
     fontSize: 13,

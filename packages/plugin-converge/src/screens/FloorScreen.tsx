@@ -3,6 +3,8 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { useRouter } from 'expo-router';
 import { formatTimestamp, useFactorySummary, useRuns } from '../api/queries';
 import { useTheme } from '@divergedev/remote-core';
+import { RunStatePill } from '../components/RunStatePill';
+import { formatUsd } from '../utils/money';
 
 export default function FloorScreen() {
   const theme = useTheme();
@@ -13,8 +15,8 @@ export default function FloorScreen() {
   const kpis = [
     { label: 'Active', value: summary?.activeRuns ?? 0 },
     { label: 'Queued', value: summary?.queuedRuns ?? 0 },
-    { label: 'Waiting Approval', value: summary?.waitingApprovalRuns ?? 0 },
-    { label: 'Escalated', value: summary?.escalatedRuns ?? 0 },
+    { label: 'Needs approval', value: summary?.waitingApprovalRuns ?? 0 },
+    { label: 'Needs help', value: summary?.escalatedRuns ?? 0 },
     { label: 'Merged', value: summary?.mergedRuns ?? 0 },
     { label: 'Failed', value: summary?.failedRuns ?? 0 },
   ];
@@ -23,11 +25,11 @@ export default function FloorScreen() {
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.topRow}>
         <Text accessibilityRole="header" style={[styles.heading, { color: theme.text }]}>
-          Live Floor
+          Runs
         </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Refresh floor"
+          accessibilityLabel="Refresh runs"
           onPress={() => void refetch()}
           style={[styles.secondaryBtn, { borderColor: theme.border, backgroundColor: theme.surface }]}
         >
@@ -47,11 +49,11 @@ export default function FloorScreen() {
         ))}
       </View>
 
-      <Text style={[styles.sectionTitle, { color: theme.text }]}>Recent Runs</Text>
+      <Text style={[styles.sectionTitle, { color: theme.text }]}>Recent</Text>
       {isLoading ? (
         <ActivityIndicator color={theme.primary} style={{ marginTop: 16 }} />
       ) : runs.length === 0 ? (
-        <Text style={{ color: theme.textMuted, fontSize: 14 }}>No runs recorded yet.</Text>
+        <Text style={{ color: theme.textMuted, fontSize: 14 }}>No runs yet. Start one with New task.</Text>
       ) : (
         runs.map((run) => (
           <Pressable
@@ -61,11 +63,16 @@ export default function FloorScreen() {
             style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
           >
             <View style={styles.cardHeader}>
-              <Text style={[styles.cardTitle, { color: theme.text }]}>{run.workflowId}</Text>
-              <Text style={{ color: theme.primary, fontSize: 12, fontWeight: '700' }}>{run.state}</Text>
+              <Text style={[styles.cardTitle, { color: theme.text }]}>{run.repoPath || run.workflowId}</Text>
+              <RunStatePill state={run.state} />
             </View>
             <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-              {run.repoPath} · Updated {formatTimestamp(run.updatedAt)}
+              {run.workflowId}
+            </Text>
+            <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+              Spent ${formatUsd(run.budgetSpentCentsUsd)}
+              {run.budgetLimitCentsUsd > 0 ? ` of $${formatUsd(run.budgetLimitCentsUsd)}` : ''} · Updated{' '}
+              {formatTimestamp(run.updatedAt)}
             </Text>
           </Pressable>
         ))

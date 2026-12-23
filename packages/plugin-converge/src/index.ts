@@ -13,5 +13,6 @@ export { default as MissionsScreen } from './screens/MissionsScreen';
 export { default as MissionDetailScreen } from './screens/MissionDetailScreen';
 export { default as FloorScreen } from './screens/FloorScreen';
 export { default as CatalogScreen } from './screens/CatalogScreen';
+export { default as NewTaskScreen } from './screens/NewTaskScreen';
 export { default as OpsScreen } from './screens/OpsScreen';
 export { default as RunDetailScreen } from './screens/RunDetailScreen';

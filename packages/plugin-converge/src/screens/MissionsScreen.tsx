@@ -112,12 +112,12 @@ export default function MissionsScreen() {
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.topRow}>
         <Text accessibilityRole="header" style={[styles.heading, { color: theme.text }]}>
-          Missions
+          Projects
         </Text>
         <View style={styles.btnRow}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Refresh missions"
+            accessibilityLabel="Refresh projects"
             onPress={() => void refetch()}
             style={[styles.secondaryBtn, { borderColor: theme.border, backgroundColor: theme.surface }]}
           >
@@ -133,11 +133,11 @@ export default function MissionsScreen() {
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="New mission"
+            accessibilityLabel="New project"
             onPress={() => setShowCreate(true)}
             style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
           >
-            <Text style={{ color: theme.primaryText, fontWeight: '700', fontSize: 13 }}>New Mission</Text>
+            <Text style={{ color: theme.primaryText, fontWeight: '700', fontSize: 13 }}>New project</Text>
           </Pressable>
         </View>
       </View>
@@ -179,9 +179,9 @@ export default function MissionsScreen() {
       <TextInput
         value={search}
         onChangeText={setSearch}
-        placeholder="Filter missions by title or ID"
+        placeholder="Filter projects by title or ID"
         placeholderTextColor={theme.textMuted}
-        accessibilityLabel="Filter missions"
+        accessibilityLabel="Filter projects"
         style={[
           styles.input,
           { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text },
@@ -191,7 +191,7 @@ export default function MissionsScreen() {
       {isLoading ? (
         <ActivityIndicator color={theme.primary} style={{ marginTop: 24 }} />
       ) : filtered.length === 0 ? (
-        <Text style={{ color: theme.textMuted, fontSize: 14 }}>No missions found.</Text>
+        <Text style={{ color: theme.textMuted, fontSize: 14 }}>No projects found.</Text>
       ) : (
         filtered.map((m) => (
           <Pressable
@@ -227,14 +227,14 @@ export default function MissionsScreen() {
             accessibilityRole="alert"
             style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
           >
-            <Text style={[styles.heading, { color: theme.text }]}>Create Mission</Text>
+            <Text style={[styles.heading, { color: theme.text }]}>New project</Text>
             <TextInput
               {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={title}
               onChangeText={setTitle}
-              placeholder="Mission title"
+              placeholder="Project title"
               placeholderTextColor={theme.textMuted}
-              accessibilityLabel="Mission title"
+              accessibilityLabel="Project title"
               style={[styles.input, { borderColor: theme.border, color: theme.text }]}
             />
             <TextInput
@@ -298,7 +298,7 @@ export default function MissionsScreen() {
             accessibilityRole="alert"
             style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
           >
-            <Text style={[styles.heading, { color: theme.text }]}>Save Mission Template</Text>
+            <Text style={[styles.heading, { color: theme.text }]}>Save project template</Text>
             <TextInput
               {...ZERO_PHI_TEXT_INPUT_PROPS}
               value={tplName}

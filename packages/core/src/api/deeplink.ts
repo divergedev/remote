@@ -10,6 +10,7 @@ const EXACT_ROUTES: Record<string, string> = {
   '/floor': '/(tabs)/floor',
   '/catalog': '/(tabs)/catalog',
   '/ops': '/(tabs)/ops',
+  '/new-task': '/(tabs)/new-task',
   '/pair': '/pair',
 };
 

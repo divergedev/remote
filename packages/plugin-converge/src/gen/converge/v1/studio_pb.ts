@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file converge/v1/studio.proto.
  */
 export const file_converge_v1_studio: GenFile = /*@__PURE__*/
-  fileDesc("Chhjb252ZXJnZS92MS9zdHVkaW8ucHJvdG8SC2NvbnZlcmdlLnYxImAKDk1lcmdlR2F0ZUNoZWNrEgwKBG5hbWUYASABKAkSDgoGcGFzc2VkGAIgASgIEg4KBnN0YXR1cxgDIAEoCRIOCgZkZXRhaWwYBCABKAkSEAoIcmVxdWlyZWQYBSABKAgihgEKCFJ1bkV2ZW50EgsKA3NlcRgBIAEoAxITCgt3b3JrZmxvd19pZBgCIAEoCRISCgpldmVudF90eXBlGAMgASgJEhQKDHBheWxvYWRfanNvbhgEIAEoCRIuCgpjcmVhdGVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCL9BAoKUnVuU3VtbWFyeRITCgt3b3JrZmxvd19pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSDAoEa2luZBgDIAEoCRIRCglyZXBvX3BhdGgYBCABKAkSDQoFc3RhdGUYBSABKAkSEgoKd2FpdGluZ19vbhgGIAEoCRIQCghhdHRlbXB0cxgHIAEoBRIUCgxtYXhfYXR0ZW1wdHMYCCABKAUSEAoIcHJpb3JpdHkYCSABKAUSDAoEdGllchgKIAEoCRIRCgljaGFuZ2VfaWQYCyABKAkSEgoKY2hhbmdlX3VybBgMIAEoCRIQCghoZWFkX3NoYRgNIAEoCRITCgtwcmV2aWV3X3VybBgOIAEoCRIMCgR0ZWFtGA8gASgJEhEKCXRlbmFudF9pZBgQIAEoCRITCgtlbnZpcm9ubWVudBgRIAEoCRITCgtkYXRhX3JlZ2lvbhgSIAEoCRISCgp2aXNpYmlsaXR5GBMgASgJEhIKCm1pc3Npb25faWQYFCABKAkSDQoFYWN0b3IYFSABKAkSHQoVaW50ZW50X3N1bW1hcnlfc2hhMjU2GBYgASgJEh4KFmJ1ZGdldF9zcGVudF9jZW50c191c2QYFyABKAUSHgoWYnVkZ2V0X2xpbWl0X2NlbnRzX3VzZBgYIAEoBRIYChBjb250ZW50X3JlZGFjdGVkGBkgASgIEhUKDXN0YXRlX3ZlcnNpb24YGiABKAMSLgoKY3JlYXRlZF9hdBgbIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKdXBkYXRlZF9hdBgcIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAimgIKCVJ1bkRldGFpbBIoCgdzdW1tYXJ5GAEgASgLMhcuY29udmVyZ2UudjEuUnVuU3VtbWFyeRITCgthY3RpdmVfc3RlcBgCIAEoCRITCgtyZWFzb25fY29kZRgDIAEoCRIwCgttZXJnZV9nYXRlcxgEIAMoCzIbLmNvbnZlcmdlLnYxLk1lcmdlR2F0ZUNoZWNrEjAKCHNuYXBzaG90GAUgASgLMh4uY29udmVyZ2UudjEuVGFza1N0YXRlU25hcHNob3QSJwoFcHJvb2YYBiABKAsyGC5jb252ZXJnZS52MS5Qcm9vZkJ1bmRsZRIsCg1yZWNlbnRfZXZlbnRzGAcgAygLMhUuY29udmVyZ2UudjEuUnVuRXZlbnQivgEKD0FjdGlvbkluYm94SXRlbRIkCgNydW4YASABKAsyFy5jb252ZXJnZS52MS5SdW5TdW1tYXJ5EhcKD3JlcXVpcmVkX2FjdGlvbhgCIAEoCRISCgp3YWl0aW5nX29uGAMgASgJEhMKC3JlYXNvbl9jb2RlGAQgASgJEhgKEGNvbmZpcm1hdGlvbl91cmwYBSABKAkSKQoFc2luY2UYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIuMBCglMZWFzZUluZm8SEQoJcmVwb19wYXRoGAEgASgJEhoKEmhvbGRlcl93b3JrZmxvd19pZBgCIAEoCRIVCg1ob2xkZXJfcnVuX2lkGAMgASgJEgwKBGtpbmQYBCABKAkSDAoEdGVhbRgFIAEoCRITCgtkYXRhX3JlZ2lvbhgGIAEoCRIvCgthY3F1aXJlZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKZXhwaXJlc19hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAi9QEKC0NhdGFsb2dSZXBvEhEKCXJlcG9fcGF0aBgBIAEoCRIQCgh2Y3NfaG9zdBgCIAEoCRIWCg5kZWZhdWx0X2JyYW5jaBgDIAEoCRIMCgR0ZWFtGAQgASgJEhEKCXRlbmFudF9pZBgFIAEoCRITCgtlbnZpcm9ubWVudBgGIAEoCRITCgtkYXRhX3JlZ2lvbhgHIAEoCRISCgp2aXNpYmlsaXR5GAggASgJEhAKCG1heF90aWVyGAkgASgFEg4KBnBhdXNlZBgKIAEoCBIaChJhdXRvX21lcmdlX2FsbG93ZWQYCyABKAgSDAoEdGFncxgMIAMoCSKkAwoORmFjdG9yeVN1bW1hcnkSEwoLYWN0aXZlX3J1bnMYASABKAUSEwoLcXVldWVkX3J1bnMYAiABKAUSFgoOZXNjYWxhdGVkX3J1bnMYAyABKAUSHQoVd2FpdGluZ19hcHByb3ZhbF9ydW5zGAQgASgFEhMKC21lcmdlZF9ydW5zGAUgASgFEhMKC2ZhaWxlZF9ydW5zGAYgASgFEhIKCnRvdGFsX3J1bnMYByABKAUSFwoPc3BlbmRfY2VudHNfdXNkGAggASgDEhQKDGF2Z19hdHRlbXB0cxgJIAEoARIbChNjYW5hcnlfY2lyY3VpdF9vcGVuGAogASgIEjAKDWNvbnRyb2xfZmxhZ3MYCyABKAsyGS5jb252ZXJnZS52MS5Db250cm9sRmxhZ3MSMAoMd2luZG93X3N0YXJ0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp3aW5kb3dfZW5kGA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtwYXVzZWRfcnVucxgOIAEoBSJwCghEaWZmRmlsZRIMCgRwYXRoGAEgASgJEg4KBnN0YXR1cxgCIAEoCRIRCglhZGRpdGlvbnMYAyABKAUSEQoJZGVsZXRpb25zGAQgASgFEg0KBXBhdGNoGAUgASgJEhEKCXRydW5jYXRlZBgGIAEoCCK2AQoHUnVuRGlmZhITCgt3b3JrZmxvd19pZBgBIAEoCRIRCglyZXBvX3BhdGgYAiABKAkSEAoIYmFzZV9zaGEYAyABKAkSEAoIaGVhZF9zaGEYBCABKAkSEQoJY2hhbmdlX2lkGAUgASgJEiQKBWZpbGVzGAYgAygLMhUuY29udmVyZ2UudjEuRGlmZkZpbGUSEQoJdHJ1bmNhdGVkGAcgASgIEhMKC3RvdGFsX2ZpbGVzGAggASgFIr0BCgtSdW5BcnRpZmFjdBITCgt3b3JrZmxvd19pZBgBIAEoCRITCgthcnRpZmFjdF9pZBgCIAEoCRIMCgRuYW1lGAMgASgJEhQKDGNvbnRlbnRfdHlwZRgEIAEoCRIMCgRkYXRhGAUgASgMEg4KBnNoYTI1NhgGIAEoCRISCgpzaXplX2J5dGVzGAcgASgDEi4KCmNyZWF0ZWRfYXQYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIroBCg9MaXN0UnVuc1JlcXVlc3QSDgoGc3RhdGVzGAEgAygJEhEKCXJlcG9fcGF0aBgCIAEoCRIMCgR0ZWFtGAMgASgJEhEKCXRlbmFudF9pZBgEIAEoCRITCgtlbnZpcm9ubWVudBgFIAEoCRITCgtkYXRhX3JlZ2lvbhgGIAEoCRISCgptaXNzaW9uX2lkGAcgASgJEhEKCXBhZ2Vfc2l6ZRgIIAEoBRISCgpwYWdlX3Rva2VuGAkgASgJImcKEExpc3RSdW5zUmVzcG9uc2USJQoEcnVucxgBIAMoCzIXLmNvbnZlcmdlLnYxLlJ1blN1bW1hcnkSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJEhMKC3RvdGFsX2NvdW50GAMgASgFIioKE0dldFJ1bkRldGFpbFJlcXVlc3QSEwoLd29ya2Zsb3dfaWQYASABKAkiPgoUR2V0UnVuRGV0YWlsUmVzcG9uc2USJgoGZGV0YWlsGAEgASgLMhYuY29udmVyZ2UudjEuUnVuRGV0YWlsIicKFkxpc3RBY3Rpb25JbmJveFJlcXVlc3QSDQoFbGltaXQYASABKAUiRgoXTGlzdEFjdGlvbkluYm94UmVzcG9uc2USKwoFaXRlbXMYASADKAsyHC5jb252ZXJnZS52MS5BY3Rpb25JbmJveEl0ZW0iJgoRTGlzdExlYXNlc1JlcXVlc3QSEQoJcmVwb19wYXRoGAEgASgJIjwKEkxpc3RMZWFzZXNSZXNwb25zZRImCgZsZWFzZXMYASADKAsyFi5jb252ZXJnZS52MS5MZWFzZUluZm8iXgoXTGlzdENhdGFsb2dSZXBvc1JlcXVlc3QSDAoEdGVhbRgBIAEoCRIRCgl0ZW5hbnRfaWQYAiABKAkSEwoLZGF0YV9yZWdpb24YAyABKAkSDQoFcXVlcnkYBCABKAkiQwoYTGlzdENhdGFsb2dSZXBvc1Jlc3BvbnNlEicKBXJlcG9zGAEgAygLMhguY29udmVyZ2UudjEuQ2F0YWxvZ1JlcG8iRQoYR2V0RmFjdG9yeVN1bW1hcnlSZXF1ZXN0EikKBndpbmRvdxgBIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbiJJChlHZXRGYWN0b3J5U3VtbWFyeVJlc3BvbnNlEiwKB3N1bW1hcnkYASABKAsyGy5jb252ZXJnZS52MS5GYWN0b3J5U3VtbWFyeSJJChFHZXRSdW5EaWZmUmVxdWVzdBITCgt3b3JrZmxvd19pZBgBIAEoCRIMCgRwYXRoGAIgASgJEhEKCW1heF9ieXRlcxgDIAEoBSI4ChJHZXRSdW5EaWZmUmVzcG9uc2USIgoEZGlmZhgBIAEoCzIULmNvbnZlcmdlLnYxLlJ1bkRpZmYiQQoVR2V0UnVuQXJ0aWZhY3RSZXF1ZXN0EhMKC3dvcmtmbG93X2lkGAEgASgJEhMKC2FydGlmYWN0X2lkGAIgASgJIkQKFkdldFJ1bkFydGlmYWN0UmVzcG9uc2USKgoIYXJ0aWZhY3QYASABKAsyGC5jb252ZXJnZS52MS5SdW5BcnRpZmFjdCI/ChVXYXRjaFJ1bkV2ZW50c1JlcXVlc3QSEwoLd29ya2Zsb3dfaWQYASABKAkSEQoJYWZ0ZXJfc2VxGAIgASgDIlEKFldhdGNoUnVuRXZlbnRzUmVzcG9uc2USJAoFZXZlbnQYASABKAsyFS5jb252ZXJnZS52MS5SdW5FdmVudBIRCgloZWFydGJlYXQYAiABKAgiUwoWU2V0Q29udHJvbEZsYWdzUmVxdWVzdBIOCgZwYXVzZWQYASABKAgSGQoRYXV0b19tZXJnZV9wYXVzZWQYAiABKAgSDgoGcmVhc29uGAMgASgJIoIBChdTZXRDb250cm9sRmxhZ3NSZXNwb25zZRIoCgVmbGFncxgBIAEoCzIZLmNvbnZlcmdlLnYxLkNvbnRyb2xGbGFncxINCgVhY3RvchgCIAEoCRIuCgp1cGRhdGVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIrChlSZXNldENhbmFyeUNpcmN1aXRSZXF1ZXN0Eg4KBnJlYXNvbhgBIAEoCSJwChpSZXNldENhbmFyeUNpcmN1aXRSZXNwb25zZRIVCg1jaXJjdWl0X3Jlc2V0GAEgASgIEg0KBWFjdG9yGAIgASgJEiwKCHJlc2V0X2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI8ChdWZXJpZnlBdWRpdENoYWluUmVxdWVzdBIMCgRkYXRlGAEgASgJEhMKC21heF9yZWNvcmRzGAIgASgFIosBChhWZXJpZnlBdWRpdENoYWluUmVzcG9uc2USDQoFdmFsaWQYASABKAgSFwoPcmVjb3Jkc19jaGVja2VkGAIgASgFEhMKC2ZpcnN0X2Vycm9yGAMgASgJEhoKEmxhdGVzdF9yZWNvcmRfaGFzaBgEIAEoCRIWCg5zY2hlbWFfdmVyc2lvbhgFIAEoCSJAChtSZWRhY3RNaXNzaW9uQ29udGVudFJlcXVlc3QSEQoJdGFyZ2V0X2lkGAEgASgJEg4KBnJlYXNvbhgCIAEoCSKLAQocUmVkYWN0TWlzc2lvbkNvbnRlbnRSZXNwb25zZRIQCghyZWRhY3RlZBgBIAEoCBIVCg1yb3dzX2FmZmVjdGVkGAIgASgDEhEKCXRhcmdldF9pZBgDIAEoCRIvCgtyZWRhY3RlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAikAEKFkNvbW1lbnRPbkNoYW5nZVJlcXVlc3QSEwoLd29ya2Zsb3dfaWQYASABKAkSEQoJZmlsZV9wYXRoGAIgASgJEgwKBGxpbmUYAyABKAUSDAoEYm9keRgEIAEoCRIZChFleHBlY3RlZF9oZWFkX3NoYRgFIAEoCRIXCg9yZXF1ZXN0X2NoYW5nZXMYBiABKAgiaQoXQ29tbWVudE9uQ2hhbmdlUmVzcG9uc2USEgoKY29tbWVudF9pZBgBIAEoCRIVCg1wb3N0ZWRfdG9fdmNzGAIgASgIEhIKCmNoYW5nZV91cmwYAyABKAkSDwoHbWVzc2FnZRgEIAEoCSKEAQoZUmVnaXN0ZXJQdXNoRGV2aWNlUmVxdWVzdBIRCglkZXZpY2VfaWQYASABKAkSKwoIcGxhdGZvcm0YAiABKA4yGS5jb252ZXJnZS52MS5QdXNoUGxhdGZvcm0SEgoKcHVzaF90b2tlbhgDIAEoCRITCgthcHBfdmVyc2lvbhgEIAEoCSKIAQoaUmVnaXN0ZXJQdXNoRGV2aWNlUmVzcG9uc2USEgoKcmVnaXN0ZXJlZBgBIAEoCBIRCglkZXZpY2VfaWQYAiABKAkSEwoLZGF0YV9yZWdpb24YAyABKAkSLgoKdXBkYXRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiRAobVW5yZWdpc3RlclB1c2hEZXZpY2VSZXF1ZXN0EhEKCWRldmljZV9pZBgBIAEoCRISCgpwdXNoX3Rva2VuGAIgASgJIjQKHFVucmVnaXN0ZXJQdXNoRGV2aWNlUmVzcG9uc2USFAoMdW5yZWdpc3RlcmVkGAEgASgIKl8KDFB1c2hQbGF0Zm9ybRIdChlQVVNIX1BMQVRGT1JNX1VOU1BFQ0lGSUVEEAASFQoRUFVTSF9QTEFURk9STV9JT1MQARIZChVQVVNIX1BMQVRGT1JNX0FORFJPSUQQAkI7WjlnaXRodWIuY29tL2RpdmVyZ2VkZXYvY29udmVyZ2UvZ2VuL2NvbnZlcmdlL3YxO2NvbnZlcmdldjFiBnByb3RvMw", [file_converge_v1_converge, file_google_protobuf_duration, file_google_protobuf_timestamp]);
+  fileDesc("Chhjb252ZXJnZS92MS9zdHVkaW8ucHJvdG8SC2NvbnZlcmdlLnYxImAKDk1lcmdlR2F0ZUNoZWNrEgwKBG5hbWUYASABKAkSDgoGcGFzc2VkGAIgASgIEg4KBnN0YXR1cxgDIAEoCRIOCgZkZXRhaWwYBCABKAkSEAoIcmVxdWlyZWQYBSABKAgihgEKCFJ1bkV2ZW50EgsKA3NlcRgBIAEoAxITCgt3b3JrZmxvd19pZBgCIAEoCRISCgpldmVudF90eXBlGAMgASgJEhQKDHBheWxvYWRfanNvbhgEIAEoCRIuCgpjcmVhdGVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCL9BAoKUnVuU3VtbWFyeRITCgt3b3JrZmxvd19pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSDAoEa2luZBgDIAEoCRIRCglyZXBvX3BhdGgYBCABKAkSDQoFc3RhdGUYBSABKAkSEgoKd2FpdGluZ19vbhgGIAEoCRIQCghhdHRlbXB0cxgHIAEoBRIUCgxtYXhfYXR0ZW1wdHMYCCABKAUSEAoIcHJpb3JpdHkYCSABKAUSDAoEdGllchgKIAEoCRIRCgljaGFuZ2VfaWQYCyABKAkSEgoKY2hhbmdlX3VybBgMIAEoCRIQCghoZWFkX3NoYRgNIAEoCRITCgtwcmV2aWV3X3VybBgOIAEoCRIMCgR0ZWFtGA8gASgJEhEKCXRlbmFudF9pZBgQIAEoCRITCgtlbnZpcm9ubWVudBgRIAEoCRITCgtkYXRhX3JlZ2lvbhgSIAEoCRISCgp2aXNpYmlsaXR5GBMgASgJEhIKCm1pc3Npb25faWQYFCABKAkSDQoFYWN0b3IYFSABKAkSHQoVaW50ZW50X3N1bW1hcnlfc2hhMjU2GBYgASgJEh4KFmJ1ZGdldF9zcGVudF9jZW50c191c2QYFyABKAUSHgoWYnVkZ2V0X2xpbWl0X2NlbnRzX3VzZBgYIAEoBRIYChBjb250ZW50X3JlZGFjdGVkGBkgASgIEhUKDXN0YXRlX3ZlcnNpb24YGiABKAMSLgoKY3JlYXRlZF9hdBgbIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKdXBkYXRlZF9hdBgcIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAimgIKCVJ1bkRldGFpbBIoCgdzdW1tYXJ5GAEgASgLMhcuY29udmVyZ2UudjEuUnVuU3VtbWFyeRITCgthY3RpdmVfc3RlcBgCIAEoCRITCgtyZWFzb25fY29kZRgDIAEoCRIwCgttZXJnZV9nYXRlcxgEIAMoCzIbLmNvbnZlcmdlLnYxLk1lcmdlR2F0ZUNoZWNrEjAKCHNuYXBzaG90GAUgASgLMh4uY29udmVyZ2UudjEuVGFza1N0YXRlU25hcHNob3QSJwoFcHJvb2YYBiABKAsyGC5jb252ZXJnZS52MS5Qcm9vZkJ1bmRsZRIsCg1yZWNlbnRfZXZlbnRzGAcgAygLMhUuY29udmVyZ2UudjEuUnVuRXZlbnQivgEKD0FjdGlvbkluYm94SXRlbRIkCgNydW4YASABKAsyFy5jb252ZXJnZS52MS5SdW5TdW1tYXJ5EhcKD3JlcXVpcmVkX2FjdGlvbhgCIAEoCRISCgp3YWl0aW5nX29uGAMgASgJEhMKC3JlYXNvbl9jb2RlGAQgASgJEhgKEGNvbmZpcm1hdGlvbl91cmwYBSABKAkSKQoFc2luY2UYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIuMBCglMZWFzZUluZm8SEQoJcmVwb19wYXRoGAEgASgJEhoKEmhvbGRlcl93b3JrZmxvd19pZBgCIAEoCRIVCg1ob2xkZXJfcnVuX2lkGAMgASgJEgwKBGtpbmQYBCABKAkSDAoEdGVhbRgFIAEoCRITCgtkYXRhX3JlZ2lvbhgGIAEoCRIvCgthY3F1aXJlZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKZXhwaXJlc19hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAi9QEKC0NhdGFsb2dSZXBvEhEKCXJlcG9fcGF0aBgBIAEoCRIQCgh2Y3NfaG9zdBgCIAEoCRIWCg5kZWZhdWx0X2JyYW5jaBgDIAEoCRIMCgR0ZWFtGAQgASgJEhEKCXRlbmFudF9pZBgFIAEoCRITCgtlbnZpcm9ubWVudBgGIAEoCRITCgtkYXRhX3JlZ2lvbhgHIAEoCRISCgp2aXNpYmlsaXR5GAggASgJEhAKCG1heF90aWVyGAkgASgFEg4KBnBhdXNlZBgKIAEoCBIaChJhdXRvX21lcmdlX2FsbG93ZWQYCyABKAgSDAoEdGFncxgMIAMoCSKkAwoORmFjdG9yeVN1bW1hcnkSEwoLYWN0aXZlX3J1bnMYASABKAUSEwoLcXVldWVkX3J1bnMYAiABKAUSFgoOZXNjYWxhdGVkX3J1bnMYAyABKAUSHQoVd2FpdGluZ19hcHByb3ZhbF9ydW5zGAQgASgFEhMKC21lcmdlZF9ydW5zGAUgASgFEhMKC2ZhaWxlZF9ydW5zGAYgASgFEhIKCnRvdGFsX3J1bnMYByABKAUSFwoPc3BlbmRfY2VudHNfdXNkGAggASgDEhQKDGF2Z19hdHRlbXB0cxgJIAEoARIbChNjYW5hcnlfY2lyY3VpdF9vcGVuGAogASgIEjAKDWNvbnRyb2xfZmxhZ3MYCyABKAsyGS5jb252ZXJnZS52MS5Db250cm9sRmxhZ3MSMAoMd2luZG93X3N0YXJ0GAwgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp3aW5kb3dfZW5kGA0gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtwYXVzZWRfcnVucxgOIAEoBSJwCghEaWZmRmlsZRIMCgRwYXRoGAEgASgJEg4KBnN0YXR1cxgCIAEoCRIRCglhZGRpdGlvbnMYAyABKAUSEQoJZGVsZXRpb25zGAQgASgFEg0KBXBhdGNoGAUgASgJEhEKCXRydW5jYXRlZBgGIAEoCCK2AQoHUnVuRGlmZhITCgt3b3JrZmxvd19pZBgBIAEoCRIRCglyZXBvX3BhdGgYAiABKAkSEAoIYmFzZV9zaGEYAyABKAkSEAoIaGVhZF9zaGEYBCABKAkSEQoJY2hhbmdlX2lkGAUgASgJEiQKBWZpbGVzGAYgAygLMhUuY29udmVyZ2UudjEuRGlmZkZpbGUSEQoJdHJ1bmNhdGVkGAcgASgIEhMKC3RvdGFsX2ZpbGVzGAggASgFIr0BCgtSdW5BcnRpZmFjdBITCgt3b3JrZmxvd19pZBgBIAEoCRITCgthcnRpZmFjdF9pZBgCIAEoCRIMCgRuYW1lGAMgASgJEhQKDGNvbnRlbnRfdHlwZRgEIAEoCRIMCgRkYXRhGAUgASgMEg4KBnNoYTI1NhgGIAEoCRISCgpzaXplX2J5dGVzGAcgASgDEi4KCmNyZWF0ZWRfYXQYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIroBCg9MaXN0UnVuc1JlcXVlc3QSDgoGc3RhdGVzGAEgAygJEhEKCXJlcG9fcGF0aBgCIAEoCRIMCgR0ZWFtGAMgASgJEhEKCXRlbmFudF9pZBgEIAEoCRITCgtlbnZpcm9ubWVudBgFIAEoCRITCgtkYXRhX3JlZ2lvbhgGIAEoCRISCgptaXNzaW9uX2lkGAcgASgJEhEKCXBhZ2Vfc2l6ZRgIIAEoBRISCgpwYWdlX3Rva2VuGAkgASgJImcKEExpc3RSdW5zUmVzcG9uc2USJQoEcnVucxgBIAMoCzIXLmNvbnZlcmdlLnYxLlJ1blN1bW1hcnkSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJEhMKC3RvdGFsX2NvdW50GAMgASgFIioKE0dldFJ1bkRldGFpbFJlcXVlc3QSEwoLd29ya2Zsb3dfaWQYASABKAkiPgoUR2V0UnVuRGV0YWlsUmVzcG9uc2USJgoGZGV0YWlsGAEgASgLMhYuY29udmVyZ2UudjEuUnVuRGV0YWlsIicKFkxpc3RBY3Rpb25JbmJveFJlcXVlc3QSDQoFbGltaXQYASABKAUiRgoXTGlzdEFjdGlvbkluYm94UmVzcG9uc2USKwoFaXRlbXMYASADKAsyHC5jb252ZXJnZS52MS5BY3Rpb25JbmJveEl0ZW0iJgoRTGlzdExlYXNlc1JlcXVlc3QSEQoJcmVwb19wYXRoGAEgASgJIjwKEkxpc3RMZWFzZXNSZXNwb25zZRImCgZsZWFzZXMYASADKAsyFi5jb252ZXJnZS52MS5MZWFzZUluZm8iXgoXTGlzdENhdGFsb2dSZXBvc1JlcXVlc3QSDAoEdGVhbRgBIAEoCRIRCgl0ZW5hbnRfaWQYAiABKAkSEwoLZGF0YV9yZWdpb24YAyABKAkSDQoFcXVlcnkYBCABKAkiQwoYTGlzdENhdGFsb2dSZXBvc1Jlc3BvbnNlEicKBXJlcG9zGAEgAygLMhguY29udmVyZ2UudjEuQ2F0YWxvZ1JlcG8iHAoaR2V0V29ya09yZGVyT3B0aW9uc1JlcXVlc3QigAEKG0dldFdvcmtPcmRlck9wdGlvbnNSZXNwb25zZRIoCgZtb2RlbHMYASADKAsyGC5jb252ZXJnZS52MS5Nb2RlbE9wdGlvbhIVCg1kZWZhdWx0X21vZGVsGAIgASgJEiAKGGRlZmF1bHRfYnVkZ2V0X2NlbnRzX3VzZBgDIAEoBSJ7CgtNb2RlbE9wdGlvbhIKCgJpZBgBIAEoCRINCgVsYWJlbBgCIAEoCRIQCghwcm92aWRlchgDIAEoCRIvCgdlZmZvcnRzGAQgAygLMh4uY29udmVyZ2UudjEuTW9kZWxFZmZvcnRPcHRpb24SDgoGZHJpdmVyGAUgASgJIjEKEU1vZGVsRWZmb3J0T3B0aW9uEg0KBWxhYmVsGAEgASgJEg0KBW1vZGVsGAIgASgJIkUKGEdldEZhY3RvcnlTdW1tYXJ5UmVxdWVzdBIpCgZ3aW5kb3cYASABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24iSQoZR2V0RmFjdG9yeVN1bW1hcnlSZXNwb25zZRIsCgdzdW1tYXJ5GAEgASgLMhsuY29udmVyZ2UudjEuRmFjdG9yeVN1bW1hcnkiSQoRR2V0UnVuRGlmZlJlcXVlc3QSEwoLd29ya2Zsb3dfaWQYASABKAkSDAoEcGF0aBgCIAEoCRIRCgltYXhfYnl0ZXMYAyABKAUiOAoSR2V0UnVuRGlmZlJlc3BvbnNlEiIKBGRpZmYYASABKAsyFC5jb252ZXJnZS52MS5SdW5EaWZmIkEKFUdldFJ1bkFydGlmYWN0UmVxdWVzdBITCgt3b3JrZmxvd19pZBgBIAEoCRITCgthcnRpZmFjdF9pZBgCIAEoCSJEChZHZXRSdW5BcnRpZmFjdFJlc3BvbnNlEioKCGFydGlmYWN0GAEgASgLMhguY29udmVyZ2UudjEuUnVuQXJ0aWZhY3QiPwoVV2F0Y2hSdW5FdmVudHNSZXF1ZXN0EhMKC3dvcmtmbG93X2lkGAEgASgJEhEKCWFmdGVyX3NlcRgCIAEoAyJRChZXYXRjaFJ1bkV2ZW50c1Jlc3BvbnNlEiQKBWV2ZW50GAEgASgLMhUuY29udmVyZ2UudjEuUnVuRXZlbnQSEQoJaGVhcnRiZWF0GAIgASgIIlMKFlNldENvbnRyb2xGbGFnc1JlcXVlc3QSDgoGcGF1c2VkGAEgASgIEhkKEWF1dG9fbWVyZ2VfcGF1c2VkGAIgASgIEg4KBnJlYXNvbhgDIAEoCSKCAQoXU2V0Q29udHJvbEZsYWdzUmVzcG9uc2USKAoFZmxhZ3MYASABKAsyGS5jb252ZXJnZS52MS5Db250cm9sRmxhZ3MSDQoFYWN0b3IYAiABKAkSLgoKdXBkYXRlZF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiKwoZUmVzZXRDYW5hcnlDaXJjdWl0UmVxdWVzdBIOCgZyZWFzb24YASABKAkicAoaUmVzZXRDYW5hcnlDaXJjdWl0UmVzcG9uc2USFQoNY2lyY3VpdF9yZXNldBgBIAEoCBINCgVhY3RvchgCIAEoCRIsCghyZXNldF9hdBgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiPAoXVmVyaWZ5QXVkaXRDaGFpblJlcXVlc3QSDAoEZGF0ZRgBIAEoCRITCgttYXhfcmVjb3JkcxgCIAEoBSKLAQoYVmVyaWZ5QXVkaXRDaGFpblJlc3BvbnNlEg0KBXZhbGlkGAEgASgIEhcKD3JlY29yZHNfY2hlY2tlZBgCIAEoBRITCgtmaXJzdF9lcnJvchgDIAEoCRIaChJsYXRlc3RfcmVjb3JkX2hhc2gYBCABKAkSFgoOc2NoZW1hX3ZlcnNpb24YBSABKAkiQAobUmVkYWN0TWlzc2lvbkNvbnRlbnRSZXF1ZXN0EhEKCXRhcmdldF9pZBgBIAEoCRIOCgZyZWFzb24YAiABKAkiiwEKHFJlZGFjdE1pc3Npb25Db250ZW50UmVzcG9uc2USEAoIcmVkYWN0ZWQYASABKAgSFQoNcm93c19hZmZlY3RlZBgCIAEoAxIRCgl0YXJnZXRfaWQYAyABKAkSLwoLcmVkYWN0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIpABChZDb21tZW50T25DaGFuZ2VSZXF1ZXN0EhMKC3dvcmtmbG93X2lkGAEgASgJEhEKCWZpbGVfcGF0aBgCIAEoCRIMCgRsaW5lGAMgASgFEgwKBGJvZHkYBCABKAkSGQoRZXhwZWN0ZWRfaGVhZF9zaGEYBSABKAkSFwoPcmVxdWVzdF9jaGFuZ2VzGAYgASgIImkKF0NvbW1lbnRPbkNoYW5nZVJlc3BvbnNlEhIKCmNvbW1lbnRfaWQYASABKAkSFQoNcG9zdGVkX3RvX3ZjcxgCIAEoCBISCgpjaGFuZ2VfdXJsGAMgASgJEg8KB21lc3NhZ2UYBCABKAkihAEKGVJlZ2lzdGVyUHVzaERldmljZVJlcXVlc3QSEQoJZGV2aWNlX2lkGAEgASgJEisKCHBsYXRmb3JtGAIgASgOMhkuY29udmVyZ2UudjEuUHVzaFBsYXRmb3JtEhIKCnB1c2hfdG9rZW4YAyABKAkSEwoLYXBwX3ZlcnNpb24YBCABKAkiiAEKGlJlZ2lzdGVyUHVzaERldmljZVJlc3BvbnNlEhIKCnJlZ2lzdGVyZWQYASABKAgSEQoJZGV2aWNlX2lkGAIgASgJEhMKC2RhdGFfcmVnaW9uGAMgASgJEi4KCnVwZGF0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIkQKG1VucmVnaXN0ZXJQdXNoRGV2aWNlUmVxdWVzdBIRCglkZXZpY2VfaWQYASABKAkSEgoKcHVzaF90b2tlbhgCIAEoCSI0ChxVbnJlZ2lzdGVyUHVzaERldmljZVJlc3BvbnNlEhQKDHVucmVnaXN0ZXJlZBgBIAEoCCpfCgxQdXNoUGxhdGZvcm0SHQoZUFVTSF9QTEFURk9STV9VTlNQRUNJRklFRBAAEhUKEVBVU0hfUExBVEZPUk1fSU9TEAESGQoVUFVTSF9QTEFURk9STV9BTkRST0lEEAJCO1o5Z2l0aHViLmNvbS9kaXZlcmdlZGV2L2NvbnZlcmdlL2dlbi9jb252ZXJnZS92MTtjb252ZXJnZXYxYgZwcm90bzM", [file_converge_v1_converge, file_google_protobuf_duration, file_google_protobuf_timestamp]);
 
 /**
  * @generated from message converge.v1.MergeGateCheck
@@ -919,6 +919,125 @@ export const ListCatalogReposResponseSchema: GenMessage<ListCatalogReposResponse
   messageDesc(file_converge_v1_studio, 20);
 
 /**
+ * @generated from message converge.v1.GetWorkOrderOptionsRequest
+ */
+export type GetWorkOrderOptionsRequest = Message<"converge.v1.GetWorkOrderOptionsRequest"> & {
+};
+
+/**
+ * Describes the message converge.v1.GetWorkOrderOptionsRequest.
+ * Use `create(GetWorkOrderOptionsRequestSchema)` to create a new message.
+ */
+export const GetWorkOrderOptionsRequestSchema: GenMessage<GetWorkOrderOptionsRequest> = /*@__PURE__*/
+  messageDesc(file_converge_v1_studio, 21);
+
+/**
+ * GetWorkOrderOptionsResponse lists what a caller may choose when submitting a work order.
+ *
+ * @generated from message converge.v1.GetWorkOrderOptionsResponse
+ */
+export type GetWorkOrderOptionsResponse = Message<"converge.v1.GetWorkOrderOptionsResponse"> & {
+  /**
+   * @generated from field: repeated converge.v1.ModelOption models = 1;
+   */
+  models: ModelOption[];
+
+  /**
+   * Matches one ModelEffortOption.model
+   *
+   * @generated from field: string default_model = 2;
+   */
+  defaultModel: string;
+
+  /**
+   * Applied when a model-backed order carries no budget; 0 = none
+   *
+   * @generated from field: int32 default_budget_cents_usd = 3;
+   */
+  defaultBudgetCentsUsd: number;
+};
+
+/**
+ * Describes the message converge.v1.GetWorkOrderOptionsResponse.
+ * Use `create(GetWorkOrderOptionsResponseSchema)` to create a new message.
+ */
+export const GetWorkOrderOptionsResponseSchema: GenMessage<GetWorkOrderOptionsResponse> = /*@__PURE__*/
+  messageDesc(file_converge_v1_studio, 22);
+
+/**
+ * @generated from message converge.v1.ModelOption
+ */
+export type ModelOption = Message<"converge.v1.ModelOption"> & {
+  /**
+   * Catalog identifier, e.g. "gemini-3.8-flash"
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * Display name, e.g. "Gemini 3.8 Flash"
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * e.g. "google"
+   *
+   * @generated from field: string provider = 3;
+   */
+  provider: string;
+
+  /**
+   * At least one
+   *
+   * @generated from field: repeated converge.v1.ModelEffortOption efforts = 4;
+   */
+  efforts: ModelEffortOption[];
+
+  /**
+   * Value to send as WorkOrder.driver
+   *
+   * @generated from field: string driver = 5;
+   */
+  driver: string;
+};
+
+/**
+ * Describes the message converge.v1.ModelOption.
+ * Use `create(ModelOptionSchema)` to create a new message.
+ */
+export const ModelOptionSchema: GenMessage<ModelOption> = /*@__PURE__*/
+  messageDesc(file_converge_v1_studio, 23);
+
+/**
+ * @generated from message converge.v1.ModelEffortOption
+ */
+export type ModelEffortOption = Message<"converge.v1.ModelEffortOption"> & {
+  /**
+   * e.g. "Low"; empty when the model has a single setting
+   *
+   * @generated from field: string label = 1;
+   */
+  label: string;
+
+  /**
+   * Value to send as RepoTaskSpec.model
+   *
+   * @generated from field: string model = 2;
+   */
+  model: string;
+};
+
+/**
+ * Describes the message converge.v1.ModelEffortOption.
+ * Use `create(ModelEffortOptionSchema)` to create a new message.
+ */
+export const ModelEffortOptionSchema: GenMessage<ModelEffortOption> = /*@__PURE__*/
+  messageDesc(file_converge_v1_studio, 24);
+
+/**
  * @generated from message converge.v1.GetFactorySummaryRequest
  */
 export type GetFactorySummaryRequest = Message<"converge.v1.GetFactorySummaryRequest"> & {
@@ -933,7 +1052,7 @@ export type GetFactorySummaryRequest = Message<"converge.v1.GetFactorySummaryReq
  * Use `create(GetFactorySummaryRequestSchema)` to create a new message.
  */
 export const GetFactorySummaryRequestSchema: GenMessage<GetFactorySummaryRequest> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 21);
+  messageDesc(file_converge_v1_studio, 25);
 
 /**
  * @generated from message converge.v1.GetFactorySummaryResponse
@@ -950,7 +1069,7 @@ export type GetFactorySummaryResponse = Message<"converge.v1.GetFactorySummaryRe
  * Use `create(GetFactorySummaryResponseSchema)` to create a new message.
  */
 export const GetFactorySummaryResponseSchema: GenMessage<GetFactorySummaryResponse> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 22);
+  messageDesc(file_converge_v1_studio, 26);
 
 /**
  * @generated from message converge.v1.GetRunDiffRequest
@@ -977,7 +1096,7 @@ export type GetRunDiffRequest = Message<"converge.v1.GetRunDiffRequest"> & {
  * Use `create(GetRunDiffRequestSchema)` to create a new message.
  */
 export const GetRunDiffRequestSchema: GenMessage<GetRunDiffRequest> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 23);
+  messageDesc(file_converge_v1_studio, 27);
 
 /**
  * @generated from message converge.v1.GetRunDiffResponse
@@ -994,7 +1113,7 @@ export type GetRunDiffResponse = Message<"converge.v1.GetRunDiffResponse"> & {
  * Use `create(GetRunDiffResponseSchema)` to create a new message.
  */
 export const GetRunDiffResponseSchema: GenMessage<GetRunDiffResponse> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 24);
+  messageDesc(file_converge_v1_studio, 28);
 
 /**
  * @generated from message converge.v1.GetRunArtifactRequest
@@ -1016,7 +1135,7 @@ export type GetRunArtifactRequest = Message<"converge.v1.GetRunArtifactRequest">
  * Use `create(GetRunArtifactRequestSchema)` to create a new message.
  */
 export const GetRunArtifactRequestSchema: GenMessage<GetRunArtifactRequest> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 25);
+  messageDesc(file_converge_v1_studio, 29);
 
 /**
  * @generated from message converge.v1.GetRunArtifactResponse
@@ -1033,7 +1152,7 @@ export type GetRunArtifactResponse = Message<"converge.v1.GetRunArtifactResponse
  * Use `create(GetRunArtifactResponseSchema)` to create a new message.
  */
 export const GetRunArtifactResponseSchema: GenMessage<GetRunArtifactResponse> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 26);
+  messageDesc(file_converge_v1_studio, 30);
 
 /**
  * @generated from message converge.v1.WatchRunEventsRequest
@@ -1055,7 +1174,7 @@ export type WatchRunEventsRequest = Message<"converge.v1.WatchRunEventsRequest">
  * Use `create(WatchRunEventsRequestSchema)` to create a new message.
  */
 export const WatchRunEventsRequestSchema: GenMessage<WatchRunEventsRequest> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 27);
+  messageDesc(file_converge_v1_studio, 31);
 
 /**
  * @generated from message converge.v1.WatchRunEventsResponse
@@ -1077,7 +1196,7 @@ export type WatchRunEventsResponse = Message<"converge.v1.WatchRunEventsResponse
  * Use `create(WatchRunEventsResponseSchema)` to create a new message.
  */
 export const WatchRunEventsResponseSchema: GenMessage<WatchRunEventsResponse> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 28);
+  messageDesc(file_converge_v1_studio, 32);
 
 /**
  * @generated from message converge.v1.SetControlFlagsRequest
@@ -1104,7 +1223,7 @@ export type SetControlFlagsRequest = Message<"converge.v1.SetControlFlagsRequest
  * Use `create(SetControlFlagsRequestSchema)` to create a new message.
  */
 export const SetControlFlagsRequestSchema: GenMessage<SetControlFlagsRequest> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 29);
+  messageDesc(file_converge_v1_studio, 33);
 
 /**
  * @generated from message converge.v1.SetControlFlagsResponse
@@ -1131,7 +1250,7 @@ export type SetControlFlagsResponse = Message<"converge.v1.SetControlFlagsRespon
  * Use `create(SetControlFlagsResponseSchema)` to create a new message.
  */
 export const SetControlFlagsResponseSchema: GenMessage<SetControlFlagsResponse> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 30);
+  messageDesc(file_converge_v1_studio, 34);
 
 /**
  * @generated from message converge.v1.ResetCanaryCircuitRequest
@@ -1148,7 +1267,7 @@ export type ResetCanaryCircuitRequest = Message<"converge.v1.ResetCanaryCircuitR
  * Use `create(ResetCanaryCircuitRequestSchema)` to create a new message.
  */
 export const ResetCanaryCircuitRequestSchema: GenMessage<ResetCanaryCircuitRequest> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 31);
+  messageDesc(file_converge_v1_studio, 35);
 
 /**
  * @generated from message converge.v1.ResetCanaryCircuitResponse
@@ -1175,7 +1294,7 @@ export type ResetCanaryCircuitResponse = Message<"converge.v1.ResetCanaryCircuit
  * Use `create(ResetCanaryCircuitResponseSchema)` to create a new message.
  */
 export const ResetCanaryCircuitResponseSchema: GenMessage<ResetCanaryCircuitResponse> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 32);
+  messageDesc(file_converge_v1_studio, 36);
 
 /**
  * @generated from message converge.v1.VerifyAuditChainRequest
@@ -1197,7 +1316,7 @@ export type VerifyAuditChainRequest = Message<"converge.v1.VerifyAuditChainReque
  * Use `create(VerifyAuditChainRequestSchema)` to create a new message.
  */
 export const VerifyAuditChainRequestSchema: GenMessage<VerifyAuditChainRequest> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 33);
+  messageDesc(file_converge_v1_studio, 37);
 
 /**
  * @generated from message converge.v1.VerifyAuditChainResponse
@@ -1234,7 +1353,7 @@ export type VerifyAuditChainResponse = Message<"converge.v1.VerifyAuditChainResp
  * Use `create(VerifyAuditChainResponseSchema)` to create a new message.
  */
 export const VerifyAuditChainResponseSchema: GenMessage<VerifyAuditChainResponse> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 34);
+  messageDesc(file_converge_v1_studio, 38);
 
 /**
  * @generated from message converge.v1.RedactMissionContentRequest
@@ -1256,7 +1375,7 @@ export type RedactMissionContentRequest = Message<"converge.v1.RedactMissionCont
  * Use `create(RedactMissionContentRequestSchema)` to create a new message.
  */
 export const RedactMissionContentRequestSchema: GenMessage<RedactMissionContentRequest> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 35);
+  messageDesc(file_converge_v1_studio, 39);
 
 /**
  * @generated from message converge.v1.RedactMissionContentResponse
@@ -1288,7 +1407,7 @@ export type RedactMissionContentResponse = Message<"converge.v1.RedactMissionCon
  * Use `create(RedactMissionContentResponseSchema)` to create a new message.
  */
 export const RedactMissionContentResponseSchema: GenMessage<RedactMissionContentResponse> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 36);
+  messageDesc(file_converge_v1_studio, 40);
 
 /**
  * @generated from message converge.v1.CommentOnChangeRequest
@@ -1330,7 +1449,7 @@ export type CommentOnChangeRequest = Message<"converge.v1.CommentOnChangeRequest
  * Use `create(CommentOnChangeRequestSchema)` to create a new message.
  */
 export const CommentOnChangeRequestSchema: GenMessage<CommentOnChangeRequest> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 37);
+  messageDesc(file_converge_v1_studio, 41);
 
 /**
  * @generated from message converge.v1.CommentOnChangeResponse
@@ -1362,7 +1481,7 @@ export type CommentOnChangeResponse = Message<"converge.v1.CommentOnChangeRespon
  * Use `create(CommentOnChangeResponseSchema)` to create a new message.
  */
 export const CommentOnChangeResponseSchema: GenMessage<CommentOnChangeResponse> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 38);
+  messageDesc(file_converge_v1_studio, 42);
 
 /**
  * @generated from message converge.v1.RegisterPushDeviceRequest
@@ -1394,7 +1513,7 @@ export type RegisterPushDeviceRequest = Message<"converge.v1.RegisterPushDeviceR
  * Use `create(RegisterPushDeviceRequestSchema)` to create a new message.
  */
 export const RegisterPushDeviceRequestSchema: GenMessage<RegisterPushDeviceRequest> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 39);
+  messageDesc(file_converge_v1_studio, 43);
 
 /**
  * @generated from message converge.v1.RegisterPushDeviceResponse
@@ -1426,7 +1545,7 @@ export type RegisterPushDeviceResponse = Message<"converge.v1.RegisterPushDevice
  * Use `create(RegisterPushDeviceResponseSchema)` to create a new message.
  */
 export const RegisterPushDeviceResponseSchema: GenMessage<RegisterPushDeviceResponse> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 40);
+  messageDesc(file_converge_v1_studio, 44);
 
 /**
  * @generated from message converge.v1.UnregisterPushDeviceRequest
@@ -1448,7 +1567,7 @@ export type UnregisterPushDeviceRequest = Message<"converge.v1.UnregisterPushDev
  * Use `create(UnregisterPushDeviceRequestSchema)` to create a new message.
  */
 export const UnregisterPushDeviceRequestSchema: GenMessage<UnregisterPushDeviceRequest> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 41);
+  messageDesc(file_converge_v1_studio, 45);
 
 /**
  * @generated from message converge.v1.UnregisterPushDeviceResponse
@@ -1465,7 +1584,7 @@ export type UnregisterPushDeviceResponse = Message<"converge.v1.UnregisterPushDe
  * Use `create(UnregisterPushDeviceResponseSchema)` to create a new message.
  */
 export const UnregisterPushDeviceResponseSchema: GenMessage<UnregisterPushDeviceResponse> = /*@__PURE__*/
-  messageDesc(file_converge_v1_studio, 42);
+  messageDesc(file_converge_v1_studio, 46);
 
 /**
  * @generated from enum converge.v1.PushPlatform

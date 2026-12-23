@@ -145,8 +145,8 @@ function RemoteShell() {
           >
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen name="pair" options={{ title: 'Cells & Pairing' }} />
-            <Stack.Screen name="missions/[id]" options={{ title: 'Mission Workspace' }} />
-            <Stack.Screen name="runs/[id]" options={{ title: 'Run Workbench' }} />
+            <Stack.Screen name="missions/[id]" options={{ title: 'Project' }} />
+            <Stack.Screen name="runs/[id]" options={{ title: 'Run' }} />
             <Stack.Screen name="p/[pluginId]/[...path]" options={{ title: appName }} />
           </Stack>
           <PrivacyVeil
