@@ -743,7 +743,17 @@ export default function RunWorkbenchScreen() {
           }
         }}
       />
-      <PluginSlots slot="run.detail.links" context={{ runId: workflowId }} />
+      <PluginSlots
+        slot="run.detail.links"
+        context={{
+          runId: workflowId,
+          normalizedRunId: workflowId.replace(/^factory-run-/, ''),
+          repoPath: summary?.repoPath || '',
+          branch: '',
+          changeId: summary?.changeId || diff?.changeId || '',
+          state: summary?.state || '',
+        }}
+      />
     </ScrollView>
   );
 }

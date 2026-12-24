@@ -1,6 +1,9 @@
 import type { RemotePlugin } from '@divergedev/remote-core';
 import { DivergeRunLinkSlot } from './components/DivergeRunLinkSlot';
+import DivergeEnvDetailScreen from './screens/DivergeEnvDetailScreen';
+import DivergeGroupDetailScreen from './screens/DivergeGroupDetailScreen';
 import DivergeHubScreen from './screens/DivergeHubScreen';
+import DivergeTaskDetailScreen from './screens/DivergeTaskDetailScreen';
 
 export const divergePlugin: RemotePlugin = {
   id: 'diverge',
@@ -22,6 +25,21 @@ export const divergePlugin: RemotePlugin = {
       pattern: 'hub',
       title: 'Diverge',
       component: DivergeHubScreen,
+    },
+    {
+      pattern: 'envs/:namespace/:name',
+      title: 'Environment',
+      component: DivergeEnvDetailScreen,
+    },
+    {
+      pattern: 'groups/:namespace/:name',
+      title: 'PreviewGroup',
+      component: DivergeGroupDetailScreen,
+    },
+    {
+      pattern: 'tasks/:namespace/:name',
+      title: 'AgentTask',
+      component: DivergeTaskDetailScreen,
     },
   ],
   slots: [
