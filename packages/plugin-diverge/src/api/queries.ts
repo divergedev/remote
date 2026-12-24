@@ -422,14 +422,27 @@ export function useWatchDivergeEnvironments(namespace = ''): { connected: boolea
       if (stopped || (Platform.OS !== 'web' && AppState.currentState !== 'active')) {
         return;
       }
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       ctrl?.abort();
-      ctrl = new AbortController();
-      setConnected(true);
+      const localCtrl = new AbortController();
+      ctrl = localCtrl;
+      const markConnected = () => {
+        if (!stopped && ctrl === localCtrl && !localCtrl.signal.aborted) {
+          setConnected(true);
+        }
+      };
       try {
         for await (const frame of clients.environments.watchEnvironments(
           { namespace, labelSelector: '', resourceVersion: '' },
-          { signal: ctrl.signal },
+          { signal: localCtrl.signal, onHeader: markConnected },
         )) {
+          if (stopped || ctrl !== localCtrl || localCtrl.signal.aborted) {
+            break;
+          }
+          markConnected();
           attempt = 0;
           if (!frame.environment) {
             continue;
@@ -437,13 +450,13 @@ export function useWatchDivergeEnvironments(namespace = ''): { connected: boolea
           void qc.invalidateQueries({ queryKey: ['diverge', cellUrl, sessionEpoch, 'environments'] });
         }
       } catch {
-        if (!ctrl.signal.aborted && !stopped) {
+        if (!stopped && ctrl === localCtrl && !localCtrl.signal.aborted) {
           const delay = Math.min(STREAM_BACKOFF_BASE_MS * 2 ** attempt, STREAM_BACKOFF_MAX_MS);
           attempt = Math.min(attempt + 1, 5);
           retryTimer = setTimeout(() => void start(), delay);
         }
       } finally {
-        if (ctrl && !ctrl.signal.aborted) {
+        if (!stopped && ctrl === localCtrl && !localCtrl.signal.aborted) {
           setConnected(false);
         }
       }
@@ -496,14 +509,27 @@ export function useWatchDivergePreviewGroups(namespace = ''): { connected: boole
       if (stopped || (Platform.OS !== 'web' && AppState.currentState !== 'active')) {
         return;
       }
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       ctrl?.abort();
-      ctrl = new AbortController();
-      setConnected(true);
+      const localCtrl = new AbortController();
+      ctrl = localCtrl;
+      const markConnected = () => {
+        if (!stopped && ctrl === localCtrl && !localCtrl.signal.aborted) {
+          setConnected(true);
+        }
+      };
       try {
         for await (const frame of clients.previewGroups.watchPreviewGroups(
           { namespace, labelSelector: '', resourceVersion: '' },
-          { signal: ctrl.signal },
+          { signal: localCtrl.signal, onHeader: markConnected },
         )) {
+          if (stopped || ctrl !== localCtrl || localCtrl.signal.aborted) {
+            break;
+          }
+          markConnected();
           attempt = 0;
           if (!frame.previewGroup) {
             continue;
@@ -511,13 +537,13 @@ export function useWatchDivergePreviewGroups(namespace = ''): { connected: boole
           void qc.invalidateQueries({ queryKey: ['diverge', cellUrl, sessionEpoch, 'preview-groups'] });
         }
       } catch {
-        if (!ctrl.signal.aborted && !stopped) {
+        if (!stopped && ctrl === localCtrl && !localCtrl.signal.aborted) {
           const delay = Math.min(STREAM_BACKOFF_BASE_MS * 2 ** attempt, STREAM_BACKOFF_MAX_MS);
           attempt = Math.min(attempt + 1, 5);
           retryTimer = setTimeout(() => void start(), delay);
         }
       } finally {
-        if (ctrl && !ctrl.signal.aborted) {
+        if (!stopped && ctrl === localCtrl && !localCtrl.signal.aborted) {
           setConnected(false);
         }
       }
@@ -587,10 +613,19 @@ export function useDivergeEnvLogStream(
       if (stopped || pausedRef.current || (Platform.OS !== 'web' && AppState.currentState !== 'active')) {
         return;
       }
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       ctrl?.abort();
-      ctrl = new AbortController();
-      setConnected(true);
+      const localCtrl = new AbortController();
+      ctrl = localCtrl;
       setError(null);
+      const markConnected = () => {
+        if (!stopped && ctrl === localCtrl && !localCtrl.signal.aborted) {
+          setConnected(true);
+        }
+      };
       try {
         for await (const frame of clients.environments.streamLogs(
           {
@@ -604,8 +639,12 @@ export function useDivergeEnvLogStream(
             previous: false,
             hookType: '',
           },
-          { signal: ctrl.signal },
+          { signal: localCtrl.signal, onHeader: markConnected },
         )) {
+          if (stopped || ctrl !== localCtrl || localCtrl.signal.aborted) {
+            break;
+          }
+          markConnected();
           attempt = 0;
           if (!frame.content) {
             continue;
@@ -613,14 +652,14 @@ export function useDivergeEnvLogStream(
           setLines((prev) => splitAndCapLogLines(prev, frame.content));
         }
       } catch (err) {
-        if (!ctrl.signal.aborted && !stopped) {
+        if (!stopped && ctrl === localCtrl && !localCtrl.signal.aborted) {
           setError(err instanceof Error ? err.message : String(err));
           const delay = Math.min(STREAM_BACKOFF_BASE_MS * 2 ** attempt, STREAM_BACKOFF_MAX_MS);
           attempt = Math.min(attempt + 1, 5);
           retryTimer = setTimeout(() => void start(), delay);
         }
       } finally {
-        if (ctrl && !ctrl.signal.aborted) {
+        if (!stopped && ctrl === localCtrl && !localCtrl.signal.aborted) {
           setConnected(false);
         }
       }
@@ -686,11 +725,20 @@ export function useDivergeTaskLogStream(namespace: string, name: string, paused 
       if (stopped || pausedRef.current || (Platform.OS !== 'web' && AppState.currentState !== 'active')) {
         return;
       }
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
       ctrl?.abort();
-      ctrl = new AbortController();
+      const localCtrl = new AbortController();
+      ctrl = localCtrl;
       const decoder = new TextDecoder('utf-8', { fatal: false });
-      setConnected(true);
       setError(null);
+      const markConnected = () => {
+        if (!stopped && ctrl === localCtrl && !localCtrl.signal.aborted) {
+          setConnected(true);
+        }
+      };
       try {
         for await (const frame of clients.agentTasks.streamTaskLogs(
           {
@@ -699,8 +747,12 @@ export function useDivergeTaskLogStream(namespace: string, name: string, paused 
             follow: true,
             tailLines: 200n,
           },
-          { signal: ctrl.signal },
+          { signal: localCtrl.signal, onHeader: markConnected },
         )) {
+          if (stopped || ctrl !== localCtrl || localCtrl.signal.aborted) {
+            break;
+          }
+          markConnected();
           attempt = 0;
           if (!frame.chunk || frame.chunk.byteLength === 0) {
             continue;
@@ -712,14 +764,14 @@ export function useDivergeTaskLogStream(namespace: string, name: string, paused 
           setLines((prev) => splitAndCapLogLines(prev, text));
         }
       } catch (err) {
-        if (!ctrl.signal.aborted && !stopped) {
+        if (!stopped && ctrl === localCtrl && !localCtrl.signal.aborted) {
           setError(err instanceof Error ? err.message : String(err));
           const delay = Math.min(STREAM_BACKOFF_BASE_MS * 2 ** attempt, STREAM_BACKOFF_MAX_MS);
           attempt = Math.min(attempt + 1, 5);
           retryTimer = setTimeout(() => void start(), delay);
         }
       } finally {
-        if (ctrl && !ctrl.signal.aborted) {
+        if (!stopped && ctrl === localCtrl && !localCtrl.signal.aborted) {
           setConnected(false);
         }
       }

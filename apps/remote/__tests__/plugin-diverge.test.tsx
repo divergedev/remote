@@ -398,6 +398,17 @@ describe('multi-plane discovery & session store', () => {
     expect(stepUpSpy).toHaveBeenCalledWith(DIVERGE_CELL);
     stepUpSpy.mockRestore();
 
+    useSessionStore.getState().setLastError({
+      kind: 'UNAUTHENTICATED',
+      code: 'UNAUTHENTICATED',
+      message: 'Expired again.',
+      cellUrl: DIVERGE_CELL.apiBaseUrl,
+      plane: 'diverge',
+      retryable: false,
+      requiresStepUp: true,
+      requiresPasskey: false,
+    });
+    expect(useSessionStore.getState().lastError).not.toBeNull();
     useSessionStore.getState().removeCell(DIVERGE_CELL.apiBaseUrl, qc);
     expect(useSessionStore.getState().lastError).toBeNull();
   });
@@ -530,6 +541,80 @@ describe('DivergeHubScreen & cross-plane run slot', () => {
 
     await fireEvent.press(screen.getByLabelText('Inspect group preview-billing'));
     expect(mockPush).toHaveBeenCalledWith('/p/diverge/groups/team-alpha/preview-billing');
+  });
+
+  it('enforces identifier boundaries and authoritative labels in DivergeRunLinkSlot', async () => {
+    (useDivergeAgentTasks as jest.Mock).mockReturnValue({
+      data: {
+        tasks: [
+          {
+            name: 'converge-run-420-agent',
+            namespace: 'team-alpha',
+            spec: { objective: 'Prefix collision task' },
+            status: { phase: AgentTaskPhase.ACTIVE, iteration: 1, costUsd: '0.10' },
+          },
+          {
+            name: 'run-420',
+            namespace: 'team-alpha',
+            spec: { objective: 'Exact collision task' },
+            status: { phase: AgentTaskPhase.ACTIVE, iteration: 1, costUsd: '0.10' },
+          },
+        ],
+      },
+      isLoading: false,
+    });
+    (useDivergePreviewGroups as jest.Mock).mockReturnValue({
+      data: {
+        previewGroups: [
+          {
+            name: 'preview-run-42',
+            namespace: 'team-alpha',
+            labels: { 'converge.divergedev.io/run-id': 'run-420' },
+            status: { phase: 'Ready', serviceCount: 1, services: [] },
+          },
+          {
+            name: 'preview-run-420',
+            namespace: 'team-alpha',
+            labels: {},
+            status: { phase: 'Ready', serviceCount: 1, services: [] },
+          },
+          {
+            name: 'preview-myrun-42',
+            namespace: 'team-alpha',
+            labels: {},
+            status: { phase: 'Ready', serviceCount: 1, services: [] },
+          },
+          {
+            name: 'preview-run-42-api',
+            namespace: 'team-alpha',
+            labels: {},
+            status: { phase: 'Ready', serviceCount: 1, services: [] },
+          },
+        ],
+      },
+      isLoading: false,
+    });
+
+    const qc = makeQueryClient();
+    useSessionStore.getState().addOrUpdateCell(DIVERGE_CELL, qc, true);
+
+    await render(
+      <QueryClientProvider client={qc}>
+        <RemoteAppProvider appName="Diverge Remote" plugins={[divergePlugin]}>
+          <PluginSlots
+            slot="run.detail.links"
+            context={{ runId: 'factory-run-run-42', normalizedRunId: 'run-42' }}
+          />
+        </RemoteAppProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.queryByText('converge-run-420-agent')).toBeNull();
+    expect(screen.queryByText('run-420')).toBeNull();
+    expect(screen.queryByText('preview-run-42')).toBeNull();
+    expect(screen.queryByText('preview-run-420')).toBeNull();
+    expect(screen.queryByText('preview-myrun-42')).toBeNull();
+    expect(screen.getByText('preview-run-42-api')).toBeTruthy();
   });
 
   it('renders Environments, PreviewGroups, AgentTasks, Tunnels, Historical FinOps, Live badge, and fallback slot', async () => {

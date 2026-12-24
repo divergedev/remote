@@ -42,6 +42,37 @@ function collectCandidateRunIds(context: RunLinkSlotContext): string[] {
   return Array.from(seen);
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesIdentifierBoundary(name: string, id: string): boolean {
+  if (!name || !id) {
+    return false;
+  }
+  const pattern = new RegExp(`(?:^|[^a-zA-Z0-9])${escapeRegExp(id)}(?:$|[^a-zA-Z0-9])`);
+  return pattern.test(name);
+}
+
+function matchesAgentTaskName(taskName: string, id: string): boolean {
+  return (
+    taskName === id ||
+    taskName === `converge-${id}` ||
+    taskName.startsWith(`converge-${id}-`)
+  );
+}
+
+function matchesPreviewGroup(
+  grp: { name: string; labels?: Record<string, string> },
+  candidateIds: string[],
+): boolean {
+  const labelRunId = grp.labels?.['converge.divergedev.io/run-id']?.trim();
+  if (labelRunId) {
+    return candidateIds.includes(labelRunId);
+  }
+  return candidateIds.some((id) => matchesIdentifierBoundary(grp.name, id));
+}
+
 /**
  * Cross-plane slot mounted in Converge's RunDetailScreen and MissionDetailScreen.
  * Renders nothing on Converge-only setups; correlates matching Diverge AgentTasks
@@ -64,9 +95,7 @@ export function DivergeRunLinkSlot(props: PluginSlotProps) {
       return [];
     }
     const tasks = tasksQ.data?.tasks ?? [];
-    return tasks.filter((task) =>
-      candidateIds.some((id) => task.name === id || task.name.startsWith(`converge-${id}`)),
-    );
+    return tasks.filter((task) => candidateIds.some((id) => matchesAgentTaskName(task.name, id)));
   }, [divergeCell, candidateIds, tasksQ.data?.tasks]);
 
   const matchedGroups = useMemo(() => {
@@ -74,11 +103,7 @@ export function DivergeRunLinkSlot(props: PluginSlotProps) {
       return [];
     }
     const groups = groupsQ.data?.previewGroups ?? [];
-    return groups.filter((grp) =>
-      candidateIds.some(
-        (id) => grp.labels?.['converge.divergedev.io/run-id'] === id || grp.name.includes(id),
-      ),
-    );
+    return groups.filter((grp) => matchesPreviewGroup(grp, candidateIds));
   }, [divergeCell, candidateIds, groupsQ.data?.previewGroups]);
 
   if (!divergeCell) {
