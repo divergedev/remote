@@ -934,7 +934,13 @@ export default function MissionWorkspaceScreen() {
           }
         }}
       />
-      <PluginSlots slot="mission.detail.links" context={{ missionId }} />
+      <PluginSlots
+        slot="mission.detail.links"
+        context={{
+          missionId,
+          runIds: (detail?.runs ?? []).map((r) => r.workflowId).filter(Boolean),
+        }}
+      />
     </ScrollView>
   );
 }

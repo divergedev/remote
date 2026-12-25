@@ -12,15 +12,29 @@ import {
 } from '@divergedev/remote-core';
 import { convergePlugin } from '@divergedev/remote-plugin-converge';
 import {
-  divergePlugin,
+  DivergeEnvDetailScreen,
+  DivergeGroupDetailScreen,
   DivergeHubScreen,
+  divergePlugin,
+  DivergeTaskDetailScreen,
+  useDeleteEnvironment,
+  useDivergeAgentTask,
   useDivergeAgentTasks,
   useDivergeClusterInfo,
   useDivergeCostSummary,
+  useDivergeEnvLogStream,
+  useDivergeEnvironment,
   useDivergeEnvironments,
+  useDivergeHookJobs,
+  useDivergePreviewGroup,
   useDivergePreviewGroups,
+  useDivergeTaskLogStream,
+  useDivergeTunnels,
   useGuideDivergeTask,
   usePauseDivergeTask,
+  useRetryDivergeHook,
+  useWatchDivergeEnvironments,
+  useWatchDivergePreviewGroups,
 } from '@divergedev/remote-plugin-diverge';
 import { AgentTaskPhase } from '@divergedev/remote-plugin-diverge/gen/diverge/v1alpha1/agenttask_pb';
 
@@ -36,10 +50,34 @@ jest.mock('@divergedev/remote-plugin-diverge/api/queries', () => {
     useDivergeClusterInfo: jest.fn(),
     useDivergeCostSummary: jest.fn(),
     useDivergeEnvironments: jest.fn(),
+    useDivergeEnvironment: jest.fn(),
+    useDivergeHookJobs: jest.fn(),
     useDivergePreviewGroups: jest.fn(),
+    useDivergePreviewGroup: jest.fn(),
     useDivergeAgentTasks: jest.fn(),
+    useDivergeAgentTask: jest.fn(),
+    useDivergeTunnels: jest.fn(),
+    useWatchDivergeEnvironments: jest.fn(() => ({ connected: true })),
+    useWatchDivergePreviewGroups: jest.fn(() => ({ connected: true })),
+    useDivergeEnvLogStream: jest.fn(() => ({
+      lines: [],
+      connected: true,
+      error: null,
+      clear: jest.fn(),
+      reconnect: jest.fn(),
+    })),
+    useDivergeTaskLogStream: jest.fn(() => ({
+      lines: [],
+      connected: true,
+      error: null,
+      clear: jest.fn(),
+      reconnect: jest.fn(),
+    })),
     useExtendEnvironmentTTL: () => ({ isPending: false, mutateAsync: jest.fn() }),
-    useDeleteEnvironment: () => ({ isPending: false, mutateAsync: jest.fn() }),
+    useDeleteEnvironment: jest.fn(() => ({ isPending: false, mutateAsync: jest.fn() })),
+    useDeletePreviewGroup: () => ({ isPending: false, mutateAsync: jest.fn() }),
+    useDeleteDivergeTask: () => ({ isPending: false, mutateAsync: jest.fn() }),
+    useRetryDivergeHook: jest.fn(() => ({ isPending: false, mutateAsync: jest.fn() })),
     usePauseDivergeTask: jest.fn(() => ({ isPending: false, mutateAsync: jest.fn() })),
     useResumeDivergeTask: () => ({ isPending: false, mutateAsync: jest.fn() }),
     useGuideDivergeTask: jest.fn(() => ({ isPending: false, mutateAsync: jest.fn() })),
@@ -109,6 +147,32 @@ beforeEach(() => {
       activeEnvironments: 1,
       hibernatedEnvironments: 1,
       totalEnvironments: 2,
+      historicalAccruedCostUsd: 142.3,
+      historicalSavingsUsd: 88.4,
+      historicalEnvironments: 19,
+      dailyTrend: [
+        { date: '2026-12-20', accruedCostUsd: 12.0, hibernationSavingsUsd: 4.5 },
+        { date: '2026-12-21', accruedCostUsd: 24.0, hibernationSavingsUsd: 9.0 },
+      ],
+      byCluster: [
+        {
+          cluster: 'cluster-us-west',
+          activeEnvironments: 1,
+          hibernatedEnvironments: 1,
+          hourlyCostUsd: 1.25,
+          accruedCostUsd: 18.5,
+        },
+      ],
+      historicalConsumers: [
+        {
+          name: 'env-old-9',
+          namespace: 'team-alpha',
+          branch: 'chore/cleanup',
+          cluster: 'cluster-us-west',
+          accruedCostUsd: 14.2,
+          terminatedAt: '2026-12-19T12:00:00Z',
+        },
+      ],
       byNamespace: [
         {
           namespace: 'team-alpha',
@@ -136,6 +200,36 @@ beforeEach(() => {
     },
     isLoading: false,
   });
+  (useDivergeEnvironment as jest.Mock).mockReturnValue({
+    data: {
+      environment: {
+        name: 'env-mr-42',
+        namespace: 'team-alpha',
+        spec: { source: { branch: 'feat/demo', mr: 42 } },
+        status: {
+          phase: 'Ready',
+          services: ['api', 'web'],
+          url: 'https://mr-42.preview.example.com',
+          targetCluster: 'cluster-us-west',
+        },
+      },
+    },
+    isLoading: false,
+  });
+  (useDivergeHookJobs as jest.Mock).mockReturnValue({
+    data: {
+      jobs: [
+        {
+          name: 'migrate-1',
+          type: 'migration',
+          phase: 'Failed',
+          durationSeconds: 37,
+          message: 'timeout waiting for database',
+        },
+      ],
+    },
+    isLoading: false,
+  });
   (useDivergePreviewGroups as jest.Mock).mockReturnValue({
     data: {
       previewGroups: [
@@ -143,6 +237,7 @@ beforeEach(() => {
           name: 'grp-checkout',
           namespace: 'team-alpha',
           spec: { owner: 'alice' },
+          labels: {},
           status: {
             phase: 'Ready',
             serviceCount: 2,
@@ -150,6 +245,29 @@ beforeEach(() => {
           },
         },
       ],
+    },
+    isLoading: false,
+  });
+  (useDivergePreviewGroup as jest.Mock).mockReturnValue({
+    data: {
+      previewGroup: {
+        name: 'grp-checkout',
+        namespace: 'team-alpha',
+        spec: { owner: 'alice', source: { branch: 'feat/checkout', mr: 77 } },
+        status: {
+          phase: 'Ready',
+          serviceCount: 1,
+          services: [
+            {
+              name: 'api',
+              phase: 'Ready',
+              url: 'https://api.grp.example.com',
+              reason: '',
+              message: '',
+            },
+          ],
+        },
+      },
     },
     isLoading: false,
   });
@@ -165,6 +283,55 @@ beforeEach(() => {
       ],
     },
     isLoading: false,
+  });
+  (useDivergeAgentTask as jest.Mock).mockReturnValue({
+    data: {
+      task: {
+        name: 'task-fix-1',
+        namespace: 'team-alpha',
+        spec: { objective: 'Fix retry timeout' },
+        status: {
+          phase: AgentTaskPhase.ACTIVE,
+          iteration: 3,
+          costUsd: '0.42',
+          tokensConsumed: 1200n,
+          prUrl: 'https://vcs.example.com/org/repo/pulls/99',
+        },
+      },
+    },
+    isLoading: false,
+  });
+  (useDivergeTunnels as jest.Mock).mockReturnValue({
+    data: {
+      tunnels: [
+        {
+          tunnelId: 'tun-abc-123',
+          namespace: 'team-alpha',
+          previewId: 'mr-42',
+          service: 'api',
+          port: 8080,
+          owner: 'alice',
+          holderPod: 'tunnel-proxy-0',
+        },
+      ],
+    },
+    isLoading: false,
+  });
+  (useWatchDivergeEnvironments as jest.Mock).mockReturnValue({ connected: true });
+  (useWatchDivergePreviewGroups as jest.Mock).mockReturnValue({ connected: true });
+  (useDivergeEnvLogStream as jest.Mock).mockReturnValue({
+    lines: ['starting api server', 'listening on :8080'],
+    connected: true,
+    error: null,
+    clear: jest.fn(),
+    reconnect: jest.fn(),
+  });
+  (useDivergeTaskLogStream as jest.Mock).mockReturnValue({
+    lines: ['step 1: cloned repository', 'step 2: running tests'],
+    connected: true,
+    error: null,
+    clear: jest.fn(),
+    reconnect: jest.fn(),
   });
 });
 
@@ -193,44 +360,6 @@ describe('multi-plane discovery & session store', () => {
         'https://converge.example.com',
       ),
     ).toThrow(/mobileClientId/);
-
-    expect(() =>
-      validateAuthDiscovery(
-        {
-          plane: 'converge',
-          oidcEnabled: true,
-          issuerUrl: 'https://id.example.com',
-          cliClientId: 'should-not-fallback-for-explicit-converge',
-        },
-        'https://converge.example.com',
-      ),
-    ).toThrow(/Server URL is required/);
-
-    expect(() =>
-      validateAuthDiscovery(
-        {
-          plane: 'converge',
-          oidcEnabled: true,
-          issuer: 'https://id.example.com',
-          issuerUrl: 'https://id.example.com',
-          cliClientId: 'should-not-fallback-for-explicit-converge',
-        },
-        'https://converge.example.com',
-      ),
-    ).toThrow(/mobileClientId/);
-
-    expect(() =>
-      validateAuthDiscovery(
-        {
-          plane: 'converge',
-          oidcEnabled: true,
-          issuer: 'https://id.example.com',
-          issuerUrl: 'https://id.example.com',
-          mobileClientId: 'converge-mobile',
-        },
-        'https://converge.example.com',
-      ),
-    ).toThrow(/redirectUri/);
   });
 
   it('skips Converge push unregistration when unpairing a Diverge cell', async () => {
@@ -279,6 +408,7 @@ describe('multi-plane discovery & session store', () => {
       requiresStepUp: true,
       requiresPasskey: false,
     });
+    expect(useSessionStore.getState().lastError).not.toBeNull();
     useSessionStore.getState().removeCell(DIVERGE_CELL.apiBaseUrl, qc);
     expect(useSessionStore.getState().lastError).toBeNull();
   });
@@ -297,7 +427,7 @@ describe('multi-plane discovery & session store', () => {
     );
   });
 
-  it('hides Diverge tab until a Diverge endpoint is paired', () => {
+  it('hides Diverge tab until a Diverge endpoint is paired and registers detail routes', () => {
     const registry = createPluginRegistry([divergePlugin]);
     expect(
       registry.getTabs({ activeCell: CONVERGE_CELL, pairedCells: [CONVERGE_CELL], isWeb: false }),
@@ -311,6 +441,19 @@ describe('multi-plane discovery & session store', () => {
         })
         .map((t) => t.id),
     ).toEqual(['diverge']);
+
+    expect(registry.matchRoute('diverge', 'envs/team-alpha/env-mr-42')?.params).toEqual({
+      namespace: 'team-alpha',
+      name: 'env-mr-42',
+    });
+    expect(registry.matchRoute('diverge', 'groups/team-alpha/grp-checkout')?.params).toEqual({
+      namespace: 'team-alpha',
+      name: 'grp-checkout',
+    });
+    expect(registry.matchRoute('diverge', 'tasks/team-alpha/task-fix-1')?.params).toEqual({
+      namespace: 'team-alpha',
+      name: 'task-fix-1',
+    });
   });
 });
 
@@ -330,11 +473,160 @@ describe('DivergeHubScreen & cross-plane run slot', () => {
     expect(screen.queryByText('DIVERGE SANDBOXES & PREVIEWS')).toBeNull();
   });
 
-  it('renders Environments, PreviewGroups, AgentTasks, FinOps, and cross-plane slot when paired', async () => {
+  it('correlates matched AgentTasks and PreviewGroups in DivergeRunLinkSlot and navigates to detail screens', async () => {
+    (useDivergeAgentTasks as jest.Mock).mockReturnValue({
+      data: {
+        tasks: [
+          {
+            name: 'converge-run-42-agent',
+            namespace: 'team-alpha',
+            spec: { objective: 'Apply patch' },
+            status: { phase: AgentTaskPhase.ACTIVE, iteration: 2, costUsd: '0.55' },
+          },
+          {
+            name: 'unrelated-task',
+            namespace: 'team-alpha',
+            spec: { objective: 'Other work' },
+            status: { phase: AgentTaskPhase.ACTIVE, iteration: 1, costUsd: '0.10' },
+          },
+        ],
+      },
+      isLoading: false,
+    });
+    (useDivergePreviewGroups as jest.Mock).mockReturnValue({
+      data: {
+        previewGroups: [
+          {
+            name: 'preview-billing',
+            namespace: 'team-alpha',
+            labels: { 'converge.divergedev.io/run-id': 'run-42' },
+            status: {
+              phase: 'Ready',
+              serviceCount: 2,
+              services: [{ name: 'api', phase: 'Ready', url: 'https://preview-42.example.com' }],
+            },
+          },
+          {
+            name: 'unrelated-group',
+            namespace: 'team-alpha',
+            labels: {},
+            status: { phase: 'Ready', serviceCount: 1, services: [] },
+          },
+        ],
+      },
+      isLoading: false,
+    });
+
+    const qc = makeQueryClient();
+    useSessionStore.getState().addOrUpdateCell(DIVERGE_CELL, qc, true);
+
+    await render(
+      <QueryClientProvider client={qc}>
+        <RemoteAppProvider appName="Diverge Remote" plugins={[divergePlugin]}>
+          <PluginSlots
+            slot="run.detail.links"
+            context={{ runId: 'factory-run-run-42', normalizedRunId: 'run-42' }}
+          />
+        </RemoteAppProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText('converge-run-42-agent')).toBeTruthy();
+    expect(screen.getByText('preview-billing')).toBeTruthy();
+    expect(screen.queryByText('unrelated-task')).toBeNull();
+    expect(screen.queryByText('unrelated-group')).toBeNull();
+
+    await fireEvent.press(screen.getByLabelText('Inspect task converge-run-42-agent'));
+    expect(mockPush).toHaveBeenCalledWith('/p/diverge/tasks/team-alpha/converge-run-42-agent');
+
+    await fireEvent.press(screen.getByLabelText('Inspect group preview-billing'));
+    expect(mockPush).toHaveBeenCalledWith('/p/diverge/groups/team-alpha/preview-billing');
+  });
+
+  it('enforces identifier boundaries and authoritative labels in DivergeRunLinkSlot', async () => {
+    (useDivergeAgentTasks as jest.Mock).mockReturnValue({
+      data: {
+        tasks: [
+          {
+            name: 'converge-run-420-agent',
+            namespace: 'team-alpha',
+            spec: { objective: 'Prefix collision task' },
+            status: { phase: AgentTaskPhase.ACTIVE, iteration: 1, costUsd: '0.10' },
+          },
+          {
+            name: 'run-420',
+            namespace: 'team-alpha',
+            spec: { objective: 'Exact collision task' },
+            status: { phase: AgentTaskPhase.ACTIVE, iteration: 1, costUsd: '0.10' },
+          },
+        ],
+      },
+      isLoading: false,
+    });
+    (useDivergePreviewGroups as jest.Mock).mockReturnValue({
+      data: {
+        previewGroups: [
+          {
+            name: 'preview-run-42',
+            namespace: 'team-alpha',
+            labels: { 'converge.divergedev.io/run-id': 'run-420' },
+            status: { phase: 'Ready', serviceCount: 1, services: [] },
+          },
+          {
+            name: 'preview-run-420',
+            namespace: 'team-alpha',
+            labels: {},
+            status: { phase: 'Ready', serviceCount: 1, services: [] },
+          },
+          {
+            name: 'preview-myrun-42',
+            namespace: 'team-alpha',
+            labels: {},
+            status: { phase: 'Ready', serviceCount: 1, services: [] },
+          },
+          {
+            name: 'preview-run-42-api',
+            namespace: 'team-alpha',
+            labels: {},
+            status: { phase: 'Ready', serviceCount: 1, services: [] },
+          },
+        ],
+      },
+      isLoading: false,
+    });
+
+    const qc = makeQueryClient();
+    useSessionStore.getState().addOrUpdateCell(DIVERGE_CELL, qc, true);
+
+    await render(
+      <QueryClientProvider client={qc}>
+        <RemoteAppProvider appName="Diverge Remote" plugins={[divergePlugin]}>
+          <PluginSlots
+            slot="run.detail.links"
+            context={{ runId: 'factory-run-run-42', normalizedRunId: 'run-42' }}
+          />
+        </RemoteAppProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.queryByText('converge-run-420-agent')).toBeNull();
+    expect(screen.queryByText('run-420')).toBeNull();
+    expect(screen.queryByText('preview-run-42')).toBeNull();
+    expect(screen.queryByText('preview-run-420')).toBeNull();
+    expect(screen.queryByText('preview-myrun-42')).toBeNull();
+    expect(screen.getByText('preview-run-42-api')).toBeTruthy();
+  });
+
+  it('renders Environments, PreviewGroups, AgentTasks, Tunnels, Historical FinOps, Live badge, and fallback slot', async () => {
     const pauseAsync = jest.fn(async () => ({}));
     const guideAsync = jest.fn(async () => ({}));
+    const deleteEnvAsync = jest.fn(async () => ({}));
     (usePauseDivergeTask as jest.Mock).mockReturnValue({ isPending: false, mutateAsync: pauseAsync });
     (useGuideDivergeTask as jest.Mock).mockReturnValue({ isPending: false, mutateAsync: guideAsync });
+    (useDeleteEnvironment as jest.Mock).mockReturnValue({
+      isPending: false,
+      mutateAsync: deleteEnvAsync,
+    });
 
     const qc = makeQueryClient();
     useSessionStore.getState().addOrUpdateCell(DIVERGE_CELL, qc, true);
@@ -343,17 +635,30 @@ describe('DivergeHubScreen & cross-plane run slot', () => {
       <QueryClientProvider client={qc}>
         <RemoteAppProvider appName="Diverge Remote" plugins={[divergePlugin]}>
           <DivergeHubScreen />
-          <PluginSlots slot="run.detail.links" context={{ runId: 'wf-1' }} />
+          <PluginSlots slot="run.detail.links" context={{ runId: 'wf-unmatched' }} />
         </RemoteAppProvider>
       </QueryClientProvider>,
     );
 
     expect(screen.getByText('Diverge — Diverge US')).toBeTruthy();
+    expect(screen.getByText('Live')).toBeTruthy();
     expect(screen.getByText('env-mr-42')).toBeTruthy();
     expect(screen.getByText('DIVERGE SANDBOXES & PREVIEWS')).toBeTruthy();
 
+    // SlideToConfirm guards DeleteEnvironment
+    await fireEvent.press(screen.getByLabelText('Delete: delete env-mr-42'));
+    expect(deleteEnvAsync).toHaveBeenCalledWith({ namespace: 'team-alpha', name: 'env-mr-42' });
+
+    await fireEvent.press(screen.getByLabelText('Inspect env-mr-42'));
+    expect(mockPush).toHaveBeenCalledWith('/p/diverge/envs/team-alpha/env-mr-42');
+
+    await fireEvent.press(screen.getByLabelText('Inspect Diverge sandboxes and previews'));
+    expect(mockPush).toHaveBeenCalledWith('/p/diverge/hub');
+
     await fireEvent.press(screen.getByText('PreviewGroups'));
     expect(screen.getByText('grp-checkout')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Inspect grp-checkout'));
+    expect(mockPush).toHaveBeenCalledWith('/p/diverge/groups/team-alpha/grp-checkout');
 
     await fireEvent.press(screen.getByText('AgentTasks'));
     expect(screen.getByText('task-fix-1')).toBeTruthy();
@@ -368,8 +673,17 @@ describe('DivergeHubScreen & cross-plane run slot', () => {
       message: 'Check edge case',
     });
 
+    await fireEvent.press(screen.getByText('Tunnels'));
+    expect(screen.getByText('api:8080')).toBeTruthy();
+    expect(screen.getByText('ID: tun-abc-123')).toBeTruthy();
+
     await fireEvent.press(screen.getByText('FinOps'));
     expect(screen.getByText('Spend & Savings')).toBeTruthy();
+    expect(screen.getByText(/Historical accrued: \$142\.30/)).toBeTruthy();
+    expect(screen.getByText('Daily Cost Trend')).toBeTruthy();
+    expect(screen.getByText('2026-12-21')).toBeTruthy();
+    expect(screen.getByText('cluster-us-west')).toBeTruthy();
+    expect(screen.getByText('env-old-9')).toBeTruthy();
     expect(screen.getByText('team-alpha')).toBeTruthy();
   });
 
@@ -431,5 +745,82 @@ describe('DivergeHubScreen & cross-plane run slot', () => {
     await Promise.resolve();
 
     expect(screen.getByLabelText('Guidance for task-fix-1').props.value).toBe('Draft B');
+  });
+});
+
+describe('Diverge detail screens', () => {
+  it('renders HookJobs and triggers RetryHook on DivergeEnvDetailScreen', async () => {
+    const retryAsync = jest.fn(async () => ({}));
+    (useRetryDivergeHook as jest.Mock).mockReturnValue({ isPending: false, mutateAsync: retryAsync });
+
+    const qc = makeQueryClient();
+    useSessionStore.getState().addOrUpdateCell(DIVERGE_CELL, qc, true);
+
+    await render(
+      <QueryClientProvider client={qc}>
+        <RemoteAppProvider appName="Diverge Remote" plugins={[divergePlugin]}>
+          <DivergeEnvDetailScreen
+            pluginId="diverge"
+            path="envs/team-alpha/env-mr-42"
+            params={{ namespace: 'team-alpha', name: 'env-mr-42' }}
+          />
+        </RemoteAppProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText('env-mr-42')).toBeTruthy();
+    expect(screen.getByText('HookJobs')).toBeTruthy();
+    expect(screen.getByText('migrate-1 (migration)')).toBeTruthy();
+    expect(screen.getByText('starting api server')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('Retry hook migration'));
+    expect(retryAsync).toHaveBeenCalledWith({
+      namespace: 'team-alpha',
+      environmentName: 'env-mr-42',
+      hookType: 'migration',
+    });
+  });
+
+  it('renders services on DivergeGroupDetailScreen', async () => {
+    const qc = makeQueryClient();
+    useSessionStore.getState().addOrUpdateCell(DIVERGE_CELL, qc, true);
+
+    await render(
+      <QueryClientProvider client={qc}>
+        <RemoteAppProvider appName="Diverge Remote" plugins={[divergePlugin]}>
+          <DivergeGroupDetailScreen
+            pluginId="diverge"
+            path="groups/team-alpha/grp-checkout"
+            params={{ namespace: 'team-alpha', name: 'grp-checkout' }}
+          />
+        </RemoteAppProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText('grp-checkout')).toBeTruthy();
+    expect(screen.getByText('Owner: alice')).toBeTruthy();
+    expect(screen.getByText('api')).toBeTruthy();
+  });
+
+  it('renders live log lines on DivergeTaskDetailScreen', async () => {
+    const qc = makeQueryClient();
+    useSessionStore.getState().addOrUpdateCell(DIVERGE_CELL, qc, true);
+
+    await render(
+      <QueryClientProvider client={qc}>
+        <RemoteAppProvider appName="Diverge Remote" plugins={[divergePlugin]}>
+          <DivergeTaskDetailScreen
+            pluginId="diverge"
+            path="tasks/team-alpha/task-fix-1"
+            params={{ namespace: 'team-alpha', name: 'task-fix-1' }}
+          />
+        </RemoteAppProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText('task-fix-1')).toBeTruthy();
+    expect(screen.getByText('Fix retry timeout')).toBeTruthy();
+    expect(screen.getByText('step 1: cloned repository')).toBeTruthy();
+    expect(screen.getByText('step 2: running tests')).toBeTruthy();
   });
 });

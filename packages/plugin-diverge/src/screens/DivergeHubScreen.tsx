@@ -13,37 +13,51 @@ import {
   isSafeHttpUrl,
   openAuthUrl,
   SessionErrorBanner,
+  SlideToConfirm,
   useTheme,
   ZERO_PHI_TEXT_INPUT_PROPS,
   type PluginRouteProps,
 } from '@divergedev/remote-core';
 import {
   formatAgentTaskPhase,
+  useDeleteDivergeTask,
   useDeleteEnvironment,
+  useDeletePreviewGroup,
   useDivergeAgentTasks,
   useDivergeCell,
   useDivergeClusterInfo,
   useDivergeCostSummary,
   useDivergeEnvironments,
   useDivergePreviewGroups,
+  useDivergeTunnels,
   useExtendEnvironmentTTL,
   useGuideDivergeTask,
   usePauseDivergeTask,
   useResumeDivergeTask,
+  useWatchDivergeEnvironments,
+  useWatchDivergePreviewGroups,
 } from '../api/queries';
 import { AgentTaskPhase } from '../gen/diverge/v1alpha1/agenttask_pb';
 
-type HubTab = 'environments' | 'previews' | 'tasks' | 'finops';
+type HubTab = 'environments' | 'previews' | 'tasks' | 'tunnels' | 'finops';
 
 const HUB_TABS: { id: HubTab; label: string }[] = [
   { id: 'environments', label: 'Environments' },
   { id: 'previews', label: 'PreviewGroups' },
   { id: 'tasks', label: 'AgentTasks' },
+  { id: 'tunnels', label: 'Tunnels' },
   { id: 'finops', label: 'FinOps' },
 ];
 
 function fmtUsd(value: number): string {
   return `$${Number.isFinite(value) ? value.toFixed(2) : '0.00'}`;
+}
+
+function fmtBarPercent(value: number, maxValue: number): number {
+  if (!Number.isFinite(value) || !Number.isFinite(maxValue) || maxValue <= 0) {
+    return 0;
+  }
+  return Math.max(0, Math.min(100, Math.round((value / maxValue) * 100)));
 }
 
 export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
@@ -59,9 +73,16 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
   const envsQ = useDivergeEnvironments();
   const groupsQ = useDivergePreviewGroups();
   const tasksQ = useDivergeAgentTasks();
+  const tunnelsQ = useDivergeTunnels();
+
+  const envsWatch = useWatchDivergeEnvironments();
+  const groupsWatch = useWatchDivergePreviewGroups();
+  const isLive = envsWatch.connected || groupsWatch.connected;
 
   const extendTTL = useExtendEnvironmentTTL();
   const deleteEnv = useDeleteEnvironment();
+  const deleteGroup = useDeletePreviewGroup();
+  const deleteTask = useDeleteDivergeTask();
   const pauseTask = usePauseDivergeTask();
   const resumeTask = useResumeDivergeTask();
   const guideTask = useGuideDivergeTask();
@@ -72,7 +93,7 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
         <Text style={[styles.emptyTitle, { color: theme.text }]}>No Diverge Endpoint Paired</Text>
         <Text style={[styles.emptyBody, { color: theme.textMuted }]}>
           Pair a Diverge control-plane endpoint to inspect Environments, PreviewGroups, AgentTasks,
-          and FinOps burn alongside Converge.
+          Tunnels, and FinOps burn alongside Converge.
         </Text>
         <Pressable
           accessibilityRole="button"
@@ -102,6 +123,15 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
   const envs = envsQ.data?.environments ?? [];
   const groups = groupsQ.data?.previewGroups ?? [];
   const tasks = tasksQ.data?.tasks ?? [];
+  const tunnels = tunnelsQ.data?.tunnels ?? [];
+
+  const dailyTrend = cost?.dailyTrend ?? [];
+  const maxDailyCost = dailyTrend.reduce(
+    (max, pt) => Math.max(max, Number.isFinite(pt.accruedCostUsd) ? pt.accruedCostUsd : 0),
+    0,
+  );
+  const byCluster = cost?.byCluster ?? [];
+  const historicalConsumers = cost?.historicalConsumers ?? [];
 
   const renderQueryError = (label: string, error: unknown, onRetry: () => unknown) => (
     <View
@@ -133,6 +163,7 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
       envsQ.refetch?.(),
       groupsQ.refetch?.(),
       tasksQ.refetch?.(),
+      tunnelsQ.refetch?.(),
     ]);
   };
 
@@ -143,7 +174,22 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <View style={styles.headerRow}>
           <View style={styles.headerTitleWrap}>
-            <Text style={[styles.heading, { color: theme.text }]}>Diverge — {cell.displayName}</Text>
+            <View style={styles.titleBadgeRow}>
+              <Text style={[styles.heading, { color: theme.text }]}>
+                Diverge — {cell.displayName}
+              </Text>
+              {isLive ? (
+                <View
+                  accessibilityLabel="Live watch stream connected"
+                  style={[
+                    styles.livePill,
+                    { backgroundColor: theme.okBg, borderColor: theme.ok },
+                  ]}
+                >
+                  <Text style={[styles.livePillText, { color: theme.okText }]}>Live</Text>
+                </View>
+              ) : null}
+            </View>
             <Text style={[styles.meta, { color: theme.textMuted }]}>
               {cluster
                 ? `${cluster.controllerHealthy ? 'Healthy' : 'Degraded'} · ${cluster.controllerVersion || 'unknown'} · ${cluster.environmentCount} envs · ${cluster.previewGroupCount} groups`
@@ -151,7 +197,12 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
             </Text>
           </View>
           {cost ? (
-            <View style={[styles.costBadge, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+            <View
+              style={[
+                styles.costBadge,
+                { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+              ]}
+            >
               <Text style={[styles.costBadgeValue, { color: theme.text }]}>
                 {fmtUsd(cost.totalHourlyCostUsd)}/hr
               </Text>
@@ -222,6 +273,7 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
             const safeUrl = url && isSafeHttpUrl(url) ? url : '';
             const branch = env.spec?.source?.branch || '—';
             const mr = env.spec?.source?.mr ? `MR !${env.spec.source.mr}` : '';
+            const inspectHref = `/p/diverge/envs/${encodeURIComponent(env.namespace)}/${encodeURIComponent(env.name)}`;
             return (
               <View
                 key={`${env.namespace}/${env.name}`}
@@ -242,6 +294,16 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
                   </Text>
                 ) : null}
                 <View style={styles.actionsRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Inspect ${env.name}`}
+                    onPress={() => router.push(inspectHref as never)}
+                    style={[styles.secondaryBtn, { borderColor: theme.primary }]}
+                  >
+                    <Text style={{ color: theme.primary, fontWeight: '700', fontSize: 12 }}>
+                      Inspect →
+                    </Text>
+                  </Pressable>
                   {safeUrl ? (
                     <Pressable
                       accessibilityRole="button"
@@ -267,20 +329,18 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
                   >
                     <Text style={{ color: theme.text, fontWeight: '600', fontSize: 12 }}>+2h TTL</Text>
                   </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Delete ${env.name}`}
-                    disabled={deleteEnv.isPending}
-                    onPress={() =>
-                      void runAction(() =>
-                        deleteEnv.mutateAsync({ namespace: env.namespace, name: env.name }),
-                      )
-                    }
-                    style={[styles.secondaryBtn, { borderColor: theme.danger }]}
-                  >
-                    <Text style={{ color: theme.danger, fontWeight: '600', fontSize: 12 }}>Delete</Text>
-                  </Pressable>
                 </View>
+                <SlideToConfirm
+                  label={`delete ${env.name}`}
+                  confirmLabel="Delete"
+                  danger
+                  busy={deleteEnv.isPending}
+                  onConfirm={async () => {
+                    await runAction(() =>
+                      deleteEnv.mutateAsync({ namespace: env.namespace, name: env.name }),
+                    );
+                  }}
+                />
               </View>
             );
           })}
@@ -296,44 +356,70 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
           {!groupsQ.isLoading && !groupsQ.isError && groupsQ.data !== undefined && groups.length === 0 ? (
             <Text style={[styles.meta, { color: theme.textMuted }]}>No PreviewGroups found.</Text>
           ) : null}
-          {groups.map((grp) => (
-            <View
-              key={`${grp.namespace}/${grp.name}`}
-              style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
-            >
-              <View style={styles.itemHeader}>
-                <Text style={[styles.itemTitle, { color: theme.text }]}>{grp.name}</Text>
-                <Text style={[styles.phasePill, { color: theme.primary }]}>
-                  {grp.status?.phase || 'UNKNOWN'}
+          {groups.map((grp) => {
+            const inspectHref = `/p/diverge/groups/${encodeURIComponent(grp.namespace)}/${encodeURIComponent(grp.name)}`;
+            return (
+              <View
+                key={`${grp.namespace}/${grp.name}`}
+                style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              >
+                <View style={styles.itemHeader}>
+                  <Text style={[styles.itemTitle, { color: theme.text }]}>{grp.name}</Text>
+                  <Text style={[styles.phasePill, { color: theme.primary }]}>
+                    {grp.status?.phase || 'UNKNOWN'}
+                  </Text>
+                </View>
+                <Text style={[styles.meta, { color: theme.textMuted }]}>
+                  {grp.namespace} · {grp.status?.serviceCount ?? 0} services
+                  {grp.spec?.owner ? ` · owner: ${grp.spec.owner}` : ''}
                 </Text>
-              </View>
-              <Text style={[styles.meta, { color: theme.textMuted }]}>
-                {grp.namespace} · {grp.status?.serviceCount ?? 0} services
-                {grp.spec?.owner ? ` · owner: ${grp.spec.owner}` : ''}
-              </Text>
-              {(grp.status?.services ?? []).map((svc) => {
-                const safeUrl = svc.url && isSafeHttpUrl(svc.url) ? svc.url : '';
-                return (
-                  <View key={svc.name} style={styles.subRow}>
-                    <Text style={[styles.meta, { color: theme.text }]}>
-                      {svc.name} ({svc.phase || 'UNKNOWN'})
+                {(grp.status?.services ?? []).map((svc) => {
+                  const safeUrl = svc.url && isSafeHttpUrl(svc.url) ? svc.url : '';
+                  return (
+                    <View key={svc.name} style={styles.subRow}>
+                      <Text style={[styles.meta, { color: theme.text }]}>
+                        {svc.name} ({svc.phase || 'UNKNOWN'})
+                      </Text>
+                      {safeUrl ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open ${svc.name} preview`}
+                          onPress={() => void openAuthUrl(safeUrl)}
+                        >
+                          <Text style={{ color: theme.primary, fontSize: 12, fontWeight: '600' }}>
+                            Open ↗
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  );
+                })}
+                <View style={styles.actionsRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Inspect ${grp.name}`}
+                    onPress={() => router.push(inspectHref as never)}
+                    style={[styles.secondaryBtn, { borderColor: theme.primary }]}
+                  >
+                    <Text style={{ color: theme.primary, fontWeight: '700', fontSize: 12 }}>
+                      Inspect →
                     </Text>
-                    {safeUrl ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open ${svc.name} preview`}
-                        onPress={() => void openAuthUrl(safeUrl)}
-                      >
-                        <Text style={{ color: theme.primary, fontSize: 12, fontWeight: '600' }}>
-                          Open ↗
-                        </Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                );
-              })}
-            </View>
-          ))}
+                  </Pressable>
+                </View>
+                <SlideToConfirm
+                  label={`delete ${grp.name}`}
+                  confirmLabel="Delete"
+                  danger
+                  busy={deleteGroup.isPending}
+                  onConfirm={async () => {
+                    await runAction(() =>
+                      deleteGroup.mutateAsync({ namespace: grp.namespace, name: grp.name }),
+                    );
+                  }}
+                />
+              </View>
+            );
+          })}
         </View>
       ) : null}
 
@@ -352,6 +438,7 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
             const guideText = guideTextByKey[key] ?? '';
             const canPause = phase === AgentTaskPhase.ACTIVE || phase === AgentTaskPhase.PROVISIONING;
             const canResume = phase === AgentTaskPhase.PAUSED;
+            const inspectHref = `/p/diverge/tasks/${encodeURIComponent(task.namespace)}/${encodeURIComponent(task.name)}`;
             return (
               <View
                 key={key}
@@ -371,6 +458,16 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
                   {task.status?.costUsd ? ` · $${task.status.costUsd}` : ''}
                 </Text>
                 <View style={styles.actionsRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Inspect ${task.name}`}
+                    onPress={() => router.push(inspectHref as never)}
+                    style={[styles.secondaryBtn, { borderColor: theme.primary }]}
+                  >
+                    <Text style={{ color: theme.primary, fontWeight: '700', fontSize: 12 }}>
+                      Inspect →
+                    </Text>
+                  </Pressable>
                   {canPause ? (
                     <Pressable
                       accessibilityRole="button"
@@ -444,9 +541,55 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
                     <Text style={{ color: theme.primary, fontWeight: '700', fontSize: 12 }}>Send</Text>
                   </Pressable>
                 </View>
+                <SlideToConfirm
+                  label={`delete ${task.name}`}
+                  confirmLabel="Delete"
+                  danger
+                  busy={deleteTask.isPending}
+                  onConfirm={async () => {
+                    await runAction(() =>
+                      deleteTask.mutateAsync({ namespace: task.namespace, name: task.name }),
+                    );
+                  }}
+                />
               </View>
             );
           })}
+        </View>
+      ) : null}
+
+      {activeTab === 'tunnels' ? (
+        <View style={styles.section}>
+          {tunnelsQ.isLoading ? <ActivityIndicator color={theme.primary} /> : null}
+          {tunnelsQ.isError
+            ? renderQueryError('tunnels', tunnelsQ.error, () => tunnelsQ.refetch?.())
+            : null}
+          {!tunnelsQ.isLoading && !tunnelsQ.isError && tunnelsQ.data !== undefined && tunnels.length === 0 ? (
+            <Text style={[styles.meta, { color: theme.textMuted }]}>No active tunnels found.</Text>
+          ) : null}
+          {tunnels.map((tun) => (
+            <View
+              key={tun.tunnelId || `${tun.namespace}/${tun.previewId}/${tun.service}`}
+              style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            >
+              <View style={styles.itemHeader}>
+                <Text style={[styles.itemTitle, { color: theme.text }]}>
+                  {tun.service}:{tun.port}
+                </Text>
+                <Text style={[styles.phasePill, { color: theme.primary }]}>
+                  {tun.previewId || 'default'}
+                </Text>
+              </View>
+              <Text style={[styles.meta, { color: theme.textMuted }]}>
+                {tun.namespace}
+                {tun.owner ? ` · owner: ${tun.owner}` : ''}
+                {tun.holderPod ? ` · pod: ${tun.holderPod}` : ''}
+              </Text>
+              {tun.tunnelId ? (
+                <Text style={[styles.meta, { color: theme.textMuted }]}>ID: {tun.tunnelId}</Text>
+              ) : null}
+            </View>
+          ))}
         </View>
       ) : null}
 
@@ -474,12 +617,76 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
                   Active: {cost.activeEnvironments} · Hibernated: {cost.hibernatedEnvironments} · Total:{' '}
                   {cost.totalEnvironments}
                 </Text>
+                <Text style={[styles.meta, { color: theme.textMuted }]}>
+                  Historical accrued: {fmtUsd(cost.historicalAccruedCostUsd)} · Historical savings:{' '}
+                  {fmtUsd(cost.historicalSavingsUsd)} · Historical environments:{' '}
+                  {cost.historicalEnvironments}
+                </Text>
               </View>
+
+              {dailyTrend.length > 0 ? (
+                <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+                  <Text style={[styles.itemTitle, { color: theme.text }]}>Daily Cost Trend</Text>
+                  {dailyTrend.map((pt) => {
+                    const pct = fmtBarPercent(pt.accruedCostUsd, maxDailyCost);
+                    return (
+                      <View key={pt.date} style={styles.trendRow}>
+                        <Text style={[styles.trendDate, { color: theme.textMuted }]}>{pt.date}</Text>
+                        <View
+                          style={[
+                            styles.barTrack,
+                            { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.barFill,
+                              { width: `${pct}%`, backgroundColor: theme.primary },
+                            ]}
+                          />
+                        </View>
+                        <Text style={[styles.trendAmount, { color: theme.text }]}>
+                          {fmtUsd(pt.accruedCostUsd)}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : null}
+
+              {byCluster.length > 0 ? (
+                <View style={styles.section}>
+                  <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>BY CLUSTER</Text>
+                  {byCluster.map((cl) => (
+                    <View
+                      key={cl.cluster}
+                      style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
+                    >
+                      <View style={styles.itemHeader}>
+                        <Text style={[styles.itemTitle, { color: theme.text }]}>{cl.cluster}</Text>
+                        <Text style={[styles.phasePill, { color: theme.primary }]}>
+                          {fmtUsd(cl.hourlyCostUsd)}/hr
+                        </Text>
+                      </View>
+                      <Text style={[styles.meta, { color: theme.textMuted }]}>
+                        {cl.activeEnvironments} active / {cl.hibernatedEnvironments} hibernated · Accrued:{' '}
+                        {fmtUsd(cl.accruedCostUsd)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
 
               {(cost.byNamespace ?? []).map((ns) => (
                 <View
                   key={ns.namespace}
-                  style={[styles.card, { backgroundColor: theme.surface, borderColor: ns.budgetWarning ? theme.danger : theme.border }]}
+                  style={[
+                    styles.card,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: ns.budgetWarning ? theme.danger : theme.border,
+                    },
+                  ]}
                 >
                   <View style={styles.itemHeader}>
                     <Text style={[styles.itemTitle, { color: theme.text }]}>{ns.namespace}</Text>
@@ -496,6 +703,33 @@ export default function DivergeHubScreen(_props: Partial<PluginRouteProps>) {
                   ) : null}
                 </View>
               ))}
+
+              {historicalConsumers.length > 0 ? (
+                <View style={styles.section}>
+                  <Text style={[styles.sectionLabel, { color: theme.textMuted }]}>
+                    HISTORICAL CONSUMERS
+                  </Text>
+                  {historicalConsumers.map((item) => (
+                    <View
+                      key={`${item.namespace}/${item.name}`}
+                      style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
+                    >
+                      <View style={styles.itemHeader}>
+                        <Text style={[styles.itemTitle, { color: theme.text }]}>{item.name}</Text>
+                        <Text style={[styles.phasePill, { color: theme.primary }]}>
+                          {fmtUsd(item.accruedCostUsd)}
+                        </Text>
+                      </View>
+                      <Text style={[styles.meta, { color: theme.textMuted }]}>
+                        {item.namespace}
+                        {item.branch ? ` · ${item.branch}` : ''}
+                        {item.cluster ? ` · ${item.cluster}` : ''}
+                        {item.terminatedAt ? ` · ended ${item.terminatedAt}` : ''}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
             </>
           ) : null}
         </View>
@@ -568,6 +802,22 @@ const styles = StyleSheet.create({
     minWidth: 220,
     gap: 2,
   },
+  titleBadgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  livePill: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  livePillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
   heading: {
     fontSize: 18,
     fontWeight: '800',
@@ -596,7 +846,7 @@ const styles = StyleSheet.create({
   },
   tabBtn: {
     flex: 1,
-    minWidth: 100,
+    minWidth: 96,
     minHeight: 38,
     borderRadius: 7,
     alignItems: 'center',
@@ -605,6 +855,12 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: 10,
+  },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    marginTop: 4,
   },
   itemHeader: {
     flexDirection: 'row',
@@ -658,5 +914,32 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     minHeight: 36,
     fontSize: 13,
+  },
+  trendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  trendDate: {
+    width: 84,
+    fontSize: 12,
+  },
+  barTrack: {
+    flex: 1,
+    height: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  barFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  trendAmount: {
+    width: 64,
+    textAlign: 'right',
+    fontSize: 12,
+    fontWeight: '600',
   },
 });
