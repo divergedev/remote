@@ -96,7 +96,15 @@ function RemoteShell() {
       if (state.activeCellUrl !== res.cell.apiBaseUrl) {
         state.switchCell(res.cell.apiBaseUrl, queryClient);
       }
-      router.push(res.targetPath as never);
+      let nextPath = res.targetPath;
+      if (nextPath.startsWith('/incidents/')) {
+        const plane = (res.cell.plane ?? 'converge').trim().toLowerCase();
+        nextPath =
+          plane === 'converge'
+            ? `${nextPath}?cell=${encodeURIComponent(res.cell.apiBaseUrl)}`
+            : `${nextPath}?targetUnverified=1`;
+      }
+      router.push(nextPath as never);
     };
 
     void Linking.getInitialURL().then(handleUrl);
@@ -147,6 +155,7 @@ function RemoteShell() {
             <Stack.Screen name="pair" options={{ title: 'Cells & Pairing' }} />
             <Stack.Screen name="missions/[id]" options={{ title: 'Mission Workspace' }} />
             <Stack.Screen name="runs/[id]" options={{ title: 'Run Workbench' }} />
+            <Stack.Screen name="incidents/[id]" options={{ title: 'Incident War Room' }} />
             <Stack.Screen name="p/[pluginId]/[...path]" options={{ title: appName }} />
           </Stack>
           <PrivacyVeil

@@ -1,4 +1,6 @@
 import type { RemotePlugin } from '@divergedev/remote-core';
+import { DivergeIncidentSection } from './components/DivergeIncidentSection';
+import { DivergeInboxSection } from './components/DivergeInboxSection';
 import { DivergeRunLinkSlot } from './components/DivergeRunLinkSlot';
 import DivergeEnvDetailScreen from './screens/DivergeEnvDetailScreen';
 import DivergeGroupDetailScreen from './screens/DivergeGroupDetailScreen';
@@ -43,6 +45,18 @@ export const divergePlugin: RemotePlugin = {
     },
   ],
   slots: [
+    {
+      id: 'diverge-inbox-section',
+      slot: 'inbox.sections',
+      order: 10,
+      component: DivergeInboxSection,
+    },
+    {
+      id: 'diverge-incident-section',
+      slot: 'incident.detail.sections',
+      order: 10,
+      component: DivergeIncidentSection,
+    },
     {
       id: 'diverge-run-links',
       slot: 'run.detail.links',

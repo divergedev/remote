@@ -15,3 +15,4 @@ export { default as FloorScreen } from './screens/FloorScreen';
 export { default as CatalogScreen } from './screens/CatalogScreen';
 export { default as OpsScreen } from './screens/OpsScreen';
 export { default as RunDetailScreen } from './screens/RunDetailScreen';
+export { default as WarRoomScreen } from './screens/WarRoomScreen';
