@@ -31,16 +31,11 @@ interface PendingTrustConfirmation {
   cells: CellConfig[];
 }
 
-function findRegionConflict(
-  existing: CellConfig[],
-  candidate: CellConfig,
-  replacedOrigins?: Set<string>,
-): CellConfig | undefined {
+function findRegionConflict(existing: CellConfig[], candidate: CellConfig): CellConfig | undefined {
   const normRegion = candidate.cellRegion.trim().toLowerCase();
   const normPlane = (candidate.plane ?? 'converge').trim().toLowerCase();
   return existing.find(
     (c) =>
-      !replacedOrigins?.has(c.apiBaseUrl) &&
       c.apiBaseUrl !== candidate.apiBaseUrl &&
       (c.plane ?? 'converge').trim().toLowerCase() === normPlane &&
       c.cellRegion.trim().toLowerCase() === normRegion,
@@ -109,9 +104,8 @@ export default function PairScreen() {
       const existingCells = useSessionStore.getState().pairedCells;
       if (isPairingBundle(parsed)) {
         const bundle = await discoverPairingBundle(parsed, globalThis.fetch, { isDev: __DEV__ });
-        const replacedOrigins = new Set(bundle.cells.map((c) => c.apiBaseUrl));
         for (const cell of bundle.cells) {
-          const conflict = findRegionConflict(existingCells, cell, replacedOrigins);
+          const conflict = findRegionConflict(existingCells, cell);
           if (conflict) {
             const normRegion = cell.cellRegion.trim().toLowerCase();
             const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
@@ -161,6 +155,7 @@ export default function PairScreen() {
     const alreadyPairedByUrl = new Map(startState.pairedCells.map((c) => [c.apiBaseUrl, c]));
     const alreadyPairedUrls = new Set(alreadyPairedByUrl.keys());
     const newlySignedIn: CellConfig[] = [];
+    const stagedExistingTokens: Array<{ cell: CellConfig; tokens: NonNullable<Awaited<ReturnType<typeof authAdapter.signIn>>> }> = [];
     const hasSessionChanged = () => {
       const current = useSessionStore.getState();
       if (current.sessionEpoch !== startEpoch) {
@@ -173,24 +168,42 @@ export default function PairScreen() {
     };
     try {
       if (Platform.OS !== 'web') {
-        const signInQueue = pendingTrust.isBundle
-          ? [
-              // Sign in brand-new cells before re-authenticating any existing cells whose
-              // identity metadata changed, preserving live credentials if enrollment fails.
-              ...pendingTrust.cells.filter(
-                (c) => !alreadyPairedByUrl.has(c.apiBaseUrl) && !c.devBypassToken,
-              ),
-              ...pendingTrust.cells.filter((c) => {
-                if (c.devBypassToken) {
-                  return false;
-                }
-                const existing = alreadyPairedByUrl.get(c.apiBaseUrl);
-                return Boolean(existing) && existingCellRequiresReauth(c, existing!);
-              }),
-            ]
-          : pendingTrust.cells.filter((c) => !c.devBypassToken);
+        const newCellsToSignIn: CellConfig[] = [];
+        const existingCellsToSignIn: CellConfig[] = [];
 
-        for (const cell of signInQueue) {
+        if (pendingTrust.isBundle) {
+          for (const cell of pendingTrust.cells) {
+            if (cell.devBypassToken) {
+              continue;
+            }
+            const existing = alreadyPairedByUrl.get(cell.apiBaseUrl);
+            if (!existing) {
+              newCellsToSignIn.push(cell);
+              continue;
+            }
+            if (existingCellRequiresReauth(cell, existing)) {
+              existingCellsToSignIn.push(cell);
+              continue;
+            }
+            let hasUsableCreds = false;
+            try {
+              const token = await authAdapter.getValidAccessToken(existing);
+              hasUsableCreds = Boolean(token);
+            } catch {
+              hasUsableCreds = false;
+            }
+            if (!hasUsableCreds) {
+              existingCellsToSignIn.push(cell);
+            }
+          }
+        } else {
+          newCellsToSignIn.push(...pendingTrust.cells.filter((c) => !c.devBypassToken));
+        }
+
+        // Sign in brand-new cells before existing cells. Existing cells defer token
+        // persistence until all sign-ins succeed and revision checks pass, preventing
+        // credential/config mismatches or late writes after concurrent Remove.
+        for (const cell of newCellsToSignIn) {
           await authAdapter.signIn(cell);
           if (!alreadyPairedUrls.has(cell.apiBaseUrl)) {
             newlySignedIn.push(cell);
@@ -209,6 +222,26 @@ export default function PairScreen() {
             return;
           }
         }
+
+        for (const cell of existingCellsToSignIn) {
+          const tokens = await authAdapter.signIn(cell, { persist: false });
+          if (hasSessionChanged()) {
+            const cleanupError = await rollbackTemporarySignIns(newlySignedIn, alreadyPairedUrls);
+            setPendingTrust(null);
+            if (cleanupError) {
+              setError(`Pairing was canceled because the session changed. ${cleanupError}`);
+            } else if (
+              pendingTrust.isBundle &&
+              useSessionStore.getState().cellsRevision !== startCellsRevision
+            ) {
+              setError('Pairing was canceled because paired cells changed during sign-in.');
+            }
+            return;
+          }
+          if (tokens) {
+            stagedExistingTokens.push({ cell, tokens });
+          }
+        }
       }
       if (hasSessionChanged()) {
         const cleanupError = await rollbackTemporarySignIns(newlySignedIn, alreadyPairedUrls);
@@ -222,6 +255,12 @@ export default function PairScreen() {
           setError('Pairing was canceled because paired cells changed during sign-in.');
         }
         return;
+      }
+
+      if (stagedExistingTokens.length > 0 && authAdapter.saveTokens) {
+        for (const entry of stagedExistingTokens) {
+          await authAdapter.saveTokens(entry.cell, entry.tokens);
+        }
       }
 
       if (pendingTrust.isBundle) {

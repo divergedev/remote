@@ -133,7 +133,9 @@ async function runPKCEFlow(cell: CellConfig, opts: SignInOptions = {}): Promise<
     expiresAtMs: Date.now() + expiresInMs,
     scope: tokenRes.scope,
   };
-  await nativeTokenManager.saveTokens(cell.apiBaseUrl, tokens);
+  if (opts.persist !== false) {
+    await nativeTokenManager.saveTokens(cell.apiBaseUrl, tokens);
+  }
   return tokens;
 }
 
@@ -153,6 +155,9 @@ export const authAdapter: AuthAdapter = {
       return devToken;
     }
     return nativeTokenManager.getValidAccessToken(cell, forceRefresh);
+  },
+  async saveTokens(cell, tokens) {
+    await nativeTokenManager.saveTokens(cell.apiBaseUrl, tokens);
   },
   getDevBypassToken(cell) {
     if (!__DEV__ || !cell.devBypassToken) {

@@ -71,6 +71,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         lastError: null,
       }));
     } else {
+      queryClient.removeQueries({ queryKey: ['diverge'] });
       set((s) => ({ pairedCells: nextCells, cellsRevision: s.cellsRevision + 1 }));
     }
   },
@@ -101,7 +102,6 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
       const conflict = existing.find(
         (c) =>
-          !batchUrls.has(c.apiBaseUrl) &&
           c.apiBaseUrl !== cell.apiBaseUrl &&
           (c.plane ?? 'converge').trim().toLowerCase() === normPlane &&
           c.cellRegion.trim().toLowerCase() === normRegion,
@@ -130,6 +130,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         lastError: null,
       }));
     } else {
+      queryClient.removeQueries({ queryKey: ['diverge'] });
       set((s) => ({ pairedCells: nextCells, cellsRevision: s.cellsRevision + 1 }));
     }
   },
