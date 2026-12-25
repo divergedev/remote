@@ -4,7 +4,11 @@ import * as hegel from '@hegeldev/hegel';
 import * as gs from '@hegeldev/hegel/generators';
 import { encode } from 'uqr';
 import { resolveOriginFirstDeepLink } from '../../../packages/core/src/api/deeplink.ts';
-import { parsePairingInput } from '../../../packages/core/src/api/pairing.ts';
+import {
+  buildPairingBundlePayload,
+  isPairingBundle,
+  parsePairingInput,
+} from '../../../packages/core/src/api/pairing.ts';
 import { parseZeroPiiPushPayload, resolvePushTargetRoute } from '../../../packages/plugin-converge/src/notifications/routing.ts';
 import { clampPercent, formatAnchorRef, mapTapToContainedImagePercent } from '../../../packages/core/src/utils/coordinates.ts';
 
@@ -53,6 +57,71 @@ test('Hegel property: parsePairingInput round-trips HTTPS origins and rejects un
       assert.throws(() => parsePairingInput(`https://${label}.example.com#frag`));
     },
     { testCases: 60 },
+  );
+});
+
+test('Hegel property: v2 bundle builder/parser round-trips valid bundles and rejects unsafe entries', () => {
+  hegel.test(
+    (tc) => {
+      const a = tc.draw(gs.fromRegex('[a-z0-9]{2,10}'));
+      const b = tc.draw(gs.fromRegex('[a-z0-9]{2,10}'));
+      const raw = buildPairingBundlePayload(
+        [
+          { plane: 'CONVERGE', apiUrl: `https://c-${a}.example.com/`, region: 'US' },
+          { plane: 'DIVERGE', apiUrl: `https://d-${b}.example.com`, region: 'US' },
+        ],
+        'Org Label',
+      );
+      const parsed = parsePairingInput(raw);
+      assert.equal(isPairingBundle(parsed), true);
+      if (isPairingBundle(parsed)) {
+        assert.equal(parsed.v, 2);
+        assert.equal(parsed.orgLabel, 'Org Label');
+        assert.equal(parsed.cells.length, 2);
+        assert.equal(parsed.cells[0].plane, 'converge');
+        assert.equal(parsed.cells[0].apiUrl, `https://c-${a}.example.com`);
+        assert.equal(parsed.cells[1].plane, 'diverge');
+        assert.equal(parsed.cells[1].apiUrl, `https://d-${b}.example.com`);
+      }
+
+      assert.throws(() =>
+        parsePairingInput(
+          JSON.stringify({
+            v: 2,
+            cells: [
+              { plane: 'converge', apiUrl: `https://c-${a}.example.com`, region: 'us' },
+              { plane: 'converge', apiUrl: `https://d-${b}.example.com`, region: 'US' },
+            ],
+          }),
+        ),
+      );
+      assert.throws(() =>
+        parsePairingInput(
+          JSON.stringify({
+            v: 2,
+            token: 'secret',
+            cells: [{ plane: 'converge', apiUrl: `https://c-${a}.example.com`, region: 'us' }],
+          }),
+        ),
+      );
+      assert.throws(() =>
+        parsePairingInput(
+          JSON.stringify({
+            v: 2,
+            cells: [{ plane: 'converge', apiUrl: 'https://10.0.0.1', region: 'us' }],
+          }),
+        ),
+      );
+      assert.throws(() =>
+        parsePairingInput(
+          JSON.stringify({
+            v: 2,
+            cells: [{ plane: 'converge', apiUrl: `http://c-${a}.example.com`, region: 'us' }],
+          }),
+        ),
+      );
+    },
+    { testCases: 50 },
   );
 });
 

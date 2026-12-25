@@ -259,4 +259,254 @@ describe('PairScreen anti-phishing trust confirmation', () => {
       'https://diverge.example.com',
     );
   });
+
+  it('renders one unified trust confirmation sheet for a v2 multi-plane bundle and pairs separate CellConfigs', async () => {
+    const bundlePayload = JSON.stringify({
+      v: 2,
+      orgLabel: 'Example Corp',
+      cells: [
+        { plane: 'converge', apiUrl: 'https://converge-us.example.com', region: 'us' },
+        { plane: 'converge', apiUrl: 'https://converge-eu.example.com', region: 'eu' },
+        { plane: 'diverge', apiUrl: 'https://diverge-us.example.com', region: 'us' },
+      ],
+    });
+    globalThis.fetch = jest.fn(async (url: string) => {
+      if (url.startsWith('https://converge-us.example.com/')) {
+        return {
+          ok: true,
+          status: 200,
+          redirected: false,
+          url,
+          json: async () => ({
+            plane: 'converge',
+            issuer: 'https://id-us.example.com',
+            mobileClientId: 'converge-mobile-us',
+            apiBaseUrl: 'https://converge-us.example.com',
+            redirectUri: 'https://events-us.example.com/auth/mobile/callback',
+            cellRegion: 'us',
+            displayName: 'Converge US',
+          }),
+        };
+      }
+      if (url.startsWith('https://converge-eu.example.com/')) {
+        return {
+          ok: true,
+          status: 200,
+          redirected: false,
+          url,
+          json: async () => ({
+            plane: 'converge',
+            issuer: 'https://id-eu.example.com',
+            mobileClientId: 'converge-mobile-eu',
+            apiBaseUrl: 'https://converge-eu.example.com',
+            redirectUri: 'https://events-eu.example.com/auth/mobile/callback',
+            cellRegion: 'eu',
+            displayName: 'Converge EU',
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        redirected: false,
+        url,
+        json: async () => ({
+          plane: 'diverge',
+          oidcEnabled: true,
+          issuerUrl: 'https://id-diverge.example.com',
+          cliClientId: 'diverge-cli-us',
+          apiBaseUrl: 'https://diverge-us.example.com',
+          cellRegion: 'us',
+          displayName: 'Diverge US',
+        }),
+      };
+    }) as unknown as typeof fetch;
+
+    const qc = new QueryClient();
+    const view = await render(
+      <QueryClientProvider client={qc}>
+        <PairScreen />
+      </QueryClientProvider>,
+    );
+
+    await fireEvent.changeText(view.getByLabelText('Pairing JSON or API URL'), bundlePayload);
+    await fireEvent.press(view.getByLabelText('Discover and connect cell'));
+
+    await waitFor(() => {
+      expect(view.getByText('Confirm Bundle Trust')).toBeTruthy();
+    });
+    expect(view.getByText('Organization: Example Corp')).toBeTruthy();
+    expect(view.getAllByLabelText('Trust & Sign In')).toHaveLength(1);
+    expect(view.getByText(/API Endpoint: https:\/\/converge-us\.example\.com/)).toBeTruthy();
+    expect(view.getByText(/OIDC Issuer: https:\/\/id-us\.example\.com/)).toBeTruthy();
+    expect(view.getByText(/Client ID: converge-mobile-us/)).toBeTruthy();
+    expect(view.getByText(/API Endpoint: https:\/\/converge-eu\.example\.com/)).toBeTruthy();
+    expect(view.getByText(/OIDC Issuer: https:\/\/id-eu\.example\.com/)).toBeTruthy();
+    expect(view.getByText(/Client ID: converge-mobile-eu/)).toBeTruthy();
+    expect(view.getByText(/API Endpoint: https:\/\/diverge-us\.example\.com/)).toBeTruthy();
+    expect(view.getByText(/OIDC Issuer: https:\/\/id-diverge\.example\.com/)).toBeTruthy();
+    expect(view.getByText(/Client ID: diverge-cli-us/)).toBeTruthy();
+    expect(view.getAllByText(/Plane: CONVERGE/)).toHaveLength(2);
+    expect(view.getAllByText(/Plane: DIVERGE/)).toHaveLength(1);
+
+    expect(authAdapter.signIn).not.toHaveBeenCalled();
+    expect(useSessionStore.getState().pairedCells).toHaveLength(0);
+
+    (authAdapter.signIn as jest.Mock).mockResolvedValue(undefined);
+    await fireEvent.press(view.getByLabelText('Trust & Sign In'));
+
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith('/(tabs)/inbox');
+    });
+    expect(authAdapter.signIn).toHaveBeenCalledTimes(3);
+    expect((authAdapter.signIn as jest.Mock).mock.calls.map((c) => c[0].mobileClientId)).toEqual([
+      'converge-mobile-us',
+      'converge-mobile-eu',
+      'diverge-cli-us',
+    ]);
+    const paired = useSessionStore.getState().pairedCells;
+    expect(paired).toHaveLength(3);
+    expect(useSessionStore.getState().activeCellUrl).toBe('https://converge-us.example.com');
+    expect(useSessionStore.getState().getActiveCellForPlane('diverge')?.mobileClientId).toBe(
+      'diverge-cli-us',
+    );
+  });
+
+  it('fails atomically with zero store writes when 1 of 3 bundle cells fails or redirects', async () => {
+    const bundlePayload = JSON.stringify({
+      v: 2,
+      cells: [
+        { plane: 'converge', apiUrl: 'https://converge-us.example.com', region: 'us' },
+        { plane: 'converge', apiUrl: 'https://converge-eu.example.com', region: 'eu' },
+        { plane: 'diverge', apiUrl: 'https://diverge-us.example.com', region: 'us' },
+      ],
+    });
+    globalThis.fetch = jest.fn(async (url: string) => {
+      if (url.startsWith('https://converge-eu.example.com/')) {
+        return { ok: true, status: 200, redirected: true, url };
+      }
+      return {
+        ok: true,
+        status: 200,
+        redirected: false,
+        url,
+        json: async () =>
+          url.includes('diverge')
+            ? {
+                plane: 'diverge',
+                oidcEnabled: true,
+                issuerUrl: 'https://id.example.com',
+                cliClientId: 'diverge-cli',
+                apiBaseUrl: 'https://diverge-us.example.com',
+                cellRegion: 'us',
+              }
+            : {
+                plane: 'converge',
+                issuer: 'https://id.example.com',
+                mobileClientId: 'converge-mobile',
+                apiBaseUrl: 'https://converge-us.example.com',
+                redirectUri: 'https://events-us.example.com/auth/mobile/callback',
+                cellRegion: 'us',
+              },
+      };
+    }) as unknown as typeof fetch;
+
+    const qc = new QueryClient();
+    const view = await render(
+      <QueryClientProvider client={qc}>
+        <PairScreen />
+      </QueryClientProvider>,
+    );
+
+    await fireEvent.changeText(view.getByLabelText('Pairing JSON or API URL'), bundlePayload);
+    await fireEvent.press(view.getByLabelText('Discover and connect cell'));
+
+    await waitFor(() => {
+      expect(view.getByText(/redirect/i)).toBeTruthy();
+    });
+    expect(view.queryByText('Confirm Bundle Trust')).toBeNull();
+    expect(authAdapter.signIn).not.toHaveBeenCalled();
+    expect(useSessionStore.getState().pairedCells).toHaveLength(0);
+  });
+
+  it('rolls back newly signed-in cells and leaves store untouched if a later PKCE signIn fails', async () => {
+    const existing = {
+      id: 'https://existing.example.com',
+      plane: 'converge',
+      apiBaseUrl: 'https://existing.example.com',
+      webBaseUrl: 'https://existing-web.example.com',
+      universalLinkHost: 'existing.example.com',
+      issuer: 'https://id.example.com',
+      mobileClientId: 'existing-mobile',
+      scopes: ['openid'],
+      redirectUri: 'https://existing.example.com/auth/mobile/callback',
+      cellRegion: 'ap',
+      displayName: 'Existing AP',
+    };
+    useSessionStore.setState({
+      pairedCells: [existing],
+      activeCellUrl: existing.apiBaseUrl,
+      sessionEpoch: 1,
+    });
+    const bundlePayload = JSON.stringify({
+      v: 2,
+      cells: [
+        { plane: 'converge', apiUrl: 'https://converge-us.example.com', region: 'us' },
+        { plane: 'diverge', apiUrl: 'https://diverge-us.example.com', region: 'us' },
+      ],
+    });
+    globalThis.fetch = jest.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      redirected: false,
+      url,
+      json: async () =>
+        url.includes('diverge')
+          ? {
+              plane: 'diverge',
+              oidcEnabled: true,
+              issuerUrl: 'https://id-diverge.example.com',
+              cliClientId: 'diverge-cli',
+              apiBaseUrl: 'https://diverge-us.example.com',
+              cellRegion: 'us',
+            }
+          : {
+              plane: 'converge',
+              issuer: 'https://id-us.example.com',
+              mobileClientId: 'converge-mobile',
+              apiBaseUrl: 'https://converge-us.example.com',
+              redirectUri: 'https://events-us.example.com/auth/mobile/callback',
+              cellRegion: 'us',
+            },
+    })) as unknown as typeof fetch;
+    (authAdapter.signIn as jest.Mock)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Second sign-in canceled'));
+    (authAdapter.signOut as jest.Mock).mockResolvedValueOnce(undefined);
+
+    const qc = new QueryClient();
+    const view = await render(
+      <QueryClientProvider client={qc}>
+        <PairScreen />
+      </QueryClientProvider>,
+    );
+
+    await fireEvent.changeText(view.getByLabelText('Pairing JSON or API URL'), bundlePayload);
+    await fireEvent.press(view.getByLabelText('Discover and connect cell'));
+    await waitFor(() => {
+      expect(view.getByText('Confirm Bundle Trust')).toBeTruthy();
+    });
+    await fireEvent.press(view.getByLabelText('Trust & Sign In'));
+
+    await waitFor(() => {
+      expect(view.getByText('Second sign-in canceled')).toBeTruthy();
+    });
+    expect(authAdapter.signOut).toHaveBeenCalledTimes(1);
+    expect((authAdapter.signOut as jest.Mock).mock.calls[0][0].apiBaseUrl).toBe(
+      'https://converge-us.example.com',
+    );
+    expect(useSessionStore.getState().pairedCells).toHaveLength(1);
+    expect(useSessionStore.getState().activeCellUrl).toBe(existing.apiBaseUrl);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
 });

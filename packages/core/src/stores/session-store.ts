@@ -16,6 +16,7 @@ export interface SessionState {
   lastBackgroundedAt: number | null;
   lastError: ParsedConvergeError | null;
   addOrUpdateCell: (cell: CellConfig, queryClient: QueryClient, activate?: boolean) => void;
+  addOrUpdateCells: (cells: CellConfig[], queryClient: QueryClient, activateCellUrl?: string | null) => void;
   removeCell: (apiBaseUrl: string, queryClient: QueryClient) => void;
   switchCell: (apiBaseUrl: string, queryClient: QueryClient) => void;
   setPrincipalId: (principalId: string | null, expectedCellUrl?: string | null, expectedEpoch?: number) => void;
@@ -62,6 +63,64 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       set((s) => ({
         pairedCells: nextCells,
         activeCellUrl: cell.apiBaseUrl,
+        principalId: null,
+        sessionEpoch: s.sessionEpoch + 1,
+        lastError: null,
+      }));
+    } else {
+      set({ pairedCells: nextCells });
+    }
+  },
+
+  addOrUpdateCells(cells, queryClient, activateCellUrl = null) {
+    if (cells.length === 0) {
+      return;
+    }
+    const batchUrls = new Set<string>();
+    const batchPlaneRegions = new Set<string>();
+    for (const cell of cells) {
+      const normRegion = cell.cellRegion.trim().toLowerCase();
+      const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
+      if (batchUrls.has(cell.apiBaseUrl)) {
+        throw new Error(`Pairing bundle contains duplicate origin "${cell.apiBaseUrl}".`);
+      }
+      batchUrls.add(cell.apiBaseUrl);
+      const planeRegionKey = `${normPlane}\0${normRegion}`;
+      if (batchPlaneRegions.has(planeRegionKey)) {
+        throw new Error(`Pairing bundle contains duplicate plane/region "${normPlane}/${normRegion}".`);
+      }
+      batchPlaneRegions.add(planeRegionKey);
+    }
+
+    const existing = get().pairedCells;
+    for (const cell of cells) {
+      const normRegion = cell.cellRegion.trim().toLowerCase();
+      const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
+      const conflict = existing.find(
+        (c) =>
+          !batchUrls.has(c.apiBaseUrl) &&
+          c.apiBaseUrl !== cell.apiBaseUrl &&
+          (c.plane ?? 'converge').trim().toLowerCase() === normPlane &&
+          c.cellRegion.trim().toLowerCase() === normRegion,
+      );
+      if (conflict) {
+        throw new Error(
+          `Region "${normRegion}" (${normPlane}) is already paired to ${conflict.apiBaseUrl}. Remove that cell before pairing a different origin for the same region.`,
+        );
+      }
+    }
+
+    const retained = existing.filter((c) => !batchUrls.has(c.apiBaseUrl));
+    const nextCells = [...retained, ...cells];
+    if (activateCellUrl) {
+      if (!nextCells.some((c) => c.apiBaseUrl === activateCellUrl)) {
+        throw new Error(`Cannot activate unknown cell "${activateCellUrl}".`);
+      }
+      queryClient.clear();
+      useUIStore.getState().resetTransientState();
+      set((s) => ({
+        pairedCells: nextCells,
+        activeCellUrl: activateCellUrl,
         principalId: null,
         sessionEpoch: s.sessionEpoch + 1,
         lastError: null,

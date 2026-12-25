@@ -3,6 +3,8 @@ import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from '
 import { encode } from 'uqr';
 import { useTheme } from '../theme/tokens';
 
+export { buildPairingBundlePayload } from '../api/pairing';
+
 export interface PairingJsonPayload {
   apiUrl: string;
   region?: string;

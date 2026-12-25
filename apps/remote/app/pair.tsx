@@ -13,7 +13,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   authAdapter,
   discoverCellConfig,
+  discoverPairingBundle,
   isLoopbackHost,
+  isPairingBundle,
   parsePairingInput,
   QrScannerPanel,
   regionBadgeColors,
@@ -22,6 +24,23 @@ import {
   useTheme,
   type CellConfig,
 } from '@divergedev/remote-core';
+
+interface PendingTrustConfirmation {
+  isBundle: boolean;
+  orgLabel?: string;
+  cells: CellConfig[];
+}
+
+function findRegionConflict(existing: CellConfig[], candidate: CellConfig): CellConfig | undefined {
+  const normRegion = candidate.cellRegion.trim().toLowerCase();
+  const normPlane = (candidate.plane ?? 'converge').trim().toLowerCase();
+  return existing.find(
+    (c) =>
+      c.apiBaseUrl !== candidate.apiBaseUrl &&
+      (c.plane ?? 'converge').trim().toLowerCase() === normPlane &&
+      c.cellRegion.trim().toLowerCase() === normRegion,
+  );
+}
 
 export default function PairScreen() {
   const theme = useTheme();
@@ -32,6 +51,7 @@ export default function PairScreen() {
   const pairedCells = useSessionStore((s) => s.pairedCells);
   const activeCellUrl = useSessionStore((s) => s.activeCellUrl);
   const addOrUpdateCell = useSessionStore((s) => s.addOrUpdateCell);
+  const addOrUpdateCells = useSessionStore((s) => s.addOrUpdateCells);
   const switchCell = useSessionStore((s) => s.switchCell);
   const removeCell = useSessionStore((s) => s.removeCell);
 
@@ -40,7 +60,7 @@ export default function PairScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
-  const [pendingCell, setPendingCell] = useState<CellConfig | null>(null);
+  const [pendingTrust, setPendingTrust] = useState<PendingTrustConfirmation | null>(null);
   const inFlightRef = useRef(false);
 
   const handleDiscover = async (raw: string) => {
@@ -49,22 +69,35 @@ export default function PairScreen() {
     }
     inFlightRef.current = true;
     setError(null);
-    setPendingCell(null);
+    setPendingTrust(null);
     setBusy(true);
     try {
-      const payload = parsePairingInput(raw, { isDev: __DEV__ });
-      const cell = await discoverCellConfig(payload, globalThis.fetch, { isDev: __DEV__ });
-      const normRegion = cell.cellRegion.trim().toLowerCase();
-      const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
-      const conflict = useSessionStore
-        .getState()
-        .pairedCells.find(
-          (c) =>
-            c.apiBaseUrl !== cell.apiBaseUrl &&
-            (c.plane ?? 'converge').trim().toLowerCase() === normPlane &&
-            c.cellRegion.trim().toLowerCase() === normRegion,
-        );
+      const parsed = parsePairingInput(raw, { isDev: __DEV__ });
+      const existingCells = useSessionStore.getState().pairedCells;
+      if (isPairingBundle(parsed)) {
+        const bundle = await discoverPairingBundle(parsed, globalThis.fetch, { isDev: __DEV__ });
+        for (const cell of bundle.cells) {
+          const conflict = findRegionConflict(existingCells, cell);
+          if (conflict) {
+            const normRegion = cell.cellRegion.trim().toLowerCase();
+            const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
+            throw new Error(
+              `Region "${normRegion}" (${normPlane}) is already paired to ${conflict.apiBaseUrl}. Remove that cell before pairing a different origin for the same region.`,
+            );
+          }
+          if (__DEV__ && devToken.trim() && isLoopbackHost(new URL(cell.apiBaseUrl).hostname)) {
+            cell.devBypassToken = devToken.trim();
+          }
+        }
+        setPendingTrust({ isBundle: true, orgLabel: bundle.orgLabel, cells: bundle.cells });
+        return;
+      }
+
+      const cell = await discoverCellConfig(parsed, globalThis.fetch, { isDev: __DEV__ });
+      const conflict = findRegionConflict(existingCells, cell);
       if (conflict) {
+        const normRegion = cell.cellRegion.trim().toLowerCase();
+        const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
         throw new Error(
           `Region "${normRegion}" (${normPlane}) is already paired to ${conflict.apiBaseUrl}. Remove that cell before pairing a different origin for the same region.`,
         );
@@ -72,7 +105,7 @@ export default function PairScreen() {
       if (__DEV__ && devToken.trim() && isLoopbackHost(new URL(cell.apiBaseUrl).hostname)) {
         cell.devBypassToken = devToken.trim();
       }
-      setPendingCell(cell);
+      setPendingTrust({ isBundle: false, cells: [cell] });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -82,28 +115,69 @@ export default function PairScreen() {
   };
 
   const handleConfirmTrust = async () => {
-    if (!pendingCell || inFlightRef.current) {
+    if (!pendingTrust || pendingTrust.cells.length === 0 || inFlightRef.current) {
       return;
     }
     inFlightRef.current = true;
     setError(null);
     setBusy(true);
     const startEpoch = useSessionStore.getState().sessionEpoch;
+    const alreadyPairedUrls = new Set(useSessionStore.getState().pairedCells.map((c) => c.apiBaseUrl));
+    const newlySignedIn: CellConfig[] = [];
     try {
-      if (Platform.OS !== 'web' && !pendingCell.devBypassToken) {
-        await authAdapter.signIn(pendingCell);
+      if (Platform.OS !== 'web') {
+        for (const cell of pendingTrust.cells) {
+          if (!cell.devBypassToken) {
+            await authAdapter.signIn(cell);
+            newlySignedIn.push(cell);
+          }
+          if (useSessionStore.getState().sessionEpoch !== startEpoch) {
+            await Promise.allSettled(
+              newlySignedIn
+                .filter((c) => !alreadyPairedUrls.has(c.apiBaseUrl))
+                .map((c) => authAdapter.signOut(c)),
+            );
+            setPendingTrust(null);
+            return;
+          }
+        }
       }
       if (useSessionStore.getState().sessionEpoch !== startEpoch) {
-        setPendingCell(null);
+        setPendingTrust(null);
         return;
       }
-      const isDiverge = (pendingCell.plane ?? 'converge').trim().toLowerCase() === 'diverge';
+
+      if (pendingTrust.isBundle) {
+        const convergeCell = pendingTrust.cells.find(
+          (c) => (c.plane ?? 'converge').trim().toLowerCase() === 'converge',
+        );
+        const hasConvergeCell = useSessionStore.getState().getActiveCellForPlane('converge') !== null;
+        const activateCellUrl = convergeCell
+          ? convergeCell.apiBaseUrl
+          : !hasConvergeCell
+            ? pendingTrust.cells[0].apiBaseUrl
+            : null;
+        addOrUpdateCells(pendingTrust.cells, qc, activateCellUrl);
+        setPendingTrust(null);
+        router.replace((convergeCell ? '/(tabs)/inbox' : '/p/diverge/hub') as never);
+        return;
+      }
+
+      const cell = pendingTrust.cells[0];
+      const isDiverge = (cell.plane ?? 'converge').trim().toLowerCase() === 'diverge';
       const hasConvergeCell = useSessionStore.getState().getActiveCellForPlane('converge') !== null;
       const shouldActivate = !isDiverge || !hasConvergeCell;
-      addOrUpdateCell(pendingCell, qc, shouldActivate);
-      setPendingCell(null);
+      addOrUpdateCell(cell, qc, shouldActivate);
+      setPendingTrust(null);
       router.replace((isDiverge ? '/p/diverge/hub' : '/(tabs)/inbox') as never);
     } catch (err) {
+      if (newlySignedIn.length > 0) {
+        await Promise.allSettled(
+          newlySignedIn
+            .filter((c) => !alreadyPairedUrls.has(c.apiBaseUrl))
+            .map((c) => authAdapter.signOut(c)),
+        );
+      }
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       inFlightRef.current = false;
@@ -199,11 +273,11 @@ export default function PairScreen() {
         ]}
       >
         <Text style={[styles.primaryBtnText, { color: theme.primaryText }]}>
-          {busy && !pendingCell ? 'Discovering...' : 'Discover & Connect'}
+          {busy && !pendingTrust ? 'Discovering...' : 'Discover & Connect'}
         </Text>
       </Pressable>
 
-      {pendingCell ? (
+      {pendingTrust ? (
         <View
           accessibilityRole="alert"
           style={[
@@ -212,25 +286,61 @@ export default function PairScreen() {
           ]}
         >
           <Text style={[styles.sectionTitle, { color: theme.text, marginTop: 0 }]}>
-            Confirm Cell Trust
+            {pendingTrust.isBundle ? 'Confirm Bundle Trust' : 'Confirm Cell Trust'}
           </Text>
+          {pendingTrust.orgLabel ? (
+            <Text style={[styles.cellName, { color: theme.text }]}>
+              Organization: {pendingTrust.orgLabel}
+            </Text>
+          ) : null}
           <Text style={[styles.hint, { color: theme.warnText }]}>
-            Verify the API endpoint and identity provider issuer before signing in.
+            {pendingTrust.isBundle
+              ? `Verify all ${pendingTrust.cells.length} endpoints and identity provider issuers before signing in.`
+              : 'Verify the API endpoint and identity provider issuer before signing in.'}
           </Text>
-          <View style={styles.confirmMeta}>
-            <Text style={[styles.cellName, { color: theme.text }]}>{pendingCell.displayName}</Text>
-            <Text style={[styles.cellUrl, { color: theme.textMuted }]}>
-              Region: {pendingCell.cellRegion.toUpperCase()}
-            </Text>
-            <Text style={[styles.cellUrl, { color: theme.text }]}>
-              API Endpoint: {pendingCell.apiBaseUrl}
-            </Text>
-            <Text style={[styles.cellUrl, { color: theme.text }]}>
-              OIDC Issuer: {pendingCell.issuer}
-            </Text>
-            <Text style={[styles.cellUrl, { color: theme.textMuted }]}>
-              Redirect URI: {pendingCell.redirectUri}
-            </Text>
+          <View style={styles.confirmList}>
+            {pendingTrust.cells.map((cell) => {
+              const planeLabel = (cell.plane ?? 'converge').trim().toUpperCase();
+              const badge = regionBadgeColors(cell.cellRegion, theme.isDark);
+              return (
+                <View
+                  key={cell.apiBaseUrl}
+                  style={[
+                    styles.confirmItem,
+                    pendingTrust.isBundle
+                      ? { backgroundColor: theme.surfaceAlt, borderColor: theme.border, borderWidth: 1, borderRadius: 10, padding: 10 }
+                      : null,
+                  ]}
+                >
+                  <View style={styles.confirmItemHeader}>
+                    <Text style={[styles.cellName, { color: theme.text }]}>{cell.displayName}</Text>
+                    <View style={[styles.badge, { backgroundColor: badge.bg }]}>
+                      <Text style={[styles.badgeText, { color: badge.fg }]}>
+                        {planeLabel}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.cellUrl, { color: theme.textMuted }]}>
+                    Plane: {planeLabel}
+                  </Text>
+                  <Text style={[styles.cellUrl, { color: theme.textMuted }]}>
+                    Region: {cell.cellRegion.toUpperCase()}
+                  </Text>
+                  <Text style={[styles.cellUrl, { color: theme.text }]}>
+                    API Endpoint: {cell.apiBaseUrl}
+                  </Text>
+                  <Text style={[styles.cellUrl, { color: theme.text }]}>
+                    OIDC Issuer: {cell.issuer}
+                  </Text>
+                  <Text style={[styles.cellUrl, { color: theme.textMuted }]}>
+                    Client ID: {cell.mobileClientId}
+                  </Text>
+                  <Text style={[styles.cellUrl, { color: theme.textMuted }]}>
+                    Redirect URI: {cell.redirectUri}
+                  </Text>
+                </View>
+              );
+            })}
           </View>
           <View style={styles.cellActions}>
             <Pressable
@@ -251,7 +361,7 @@ export default function PairScreen() {
               accessibilityRole="button"
               accessibilityLabel="Cancel cell pairing"
               disabled={busy}
-              onPress={() => setPendingCell(null)}
+              onPress={() => setPendingTrust(null)}
               style={[styles.secondaryBtn, { borderColor: theme.border, paddingVertical: 12 }]}
             >
               <Text style={{ color: theme.text, fontWeight: '600' }}>Cancel</Text>
@@ -430,7 +540,17 @@ const styles = StyleSheet.create({
     padding: 14,
     gap: 10,
   },
-  confirmMeta: {
+  confirmList: {
+    gap: 10,
+  },
+  confirmItem: {
     gap: 4,
+  },
+  confirmItemHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    flexWrap: 'wrap',
   },
 });

@@ -107,4 +107,43 @@ describe('useSessionStore.setPrincipalId stale-session guard', () => {
     expect(useSessionStore.getState().pairedCells).toHaveLength(1);
     expect(useSessionStore.getState().pairedCells[0].displayName).toBe('Cell A Updated');
   });
+
+  it('adds a multi-plane bundle atomically and rejects conflicting batches without partial writes', () => {
+    const qc = new QueryClient();
+    const divergeUs: CellConfig = {
+      ...CELL_A,
+      id: 'https://diverge-a.example.com',
+      plane: 'diverge',
+      apiBaseUrl: 'https://diverge-a.example.com',
+      mobileClientId: 'diverge-cli',
+      displayName: 'Diverge A',
+    };
+
+    useSessionStore.getState().addOrUpdateCells([CELL_A, CELL_B, divergeUs], qc, CELL_A.apiBaseUrl);
+    expect(useSessionStore.getState().pairedCells).toHaveLength(3);
+    expect(useSessionStore.getState().activeCellUrl).toBe(CELL_A.apiBaseUrl);
+    expect(useSessionStore.getState().getActiveCellForPlane('diverge')?.mobileClientId).toBe(
+      'diverge-cli',
+    );
+
+    const epochBefore = useSessionStore.getState().sessionEpoch;
+    const conflictingConverge: CellConfig = {
+      ...CELL_A,
+      id: 'https://conflict-us.example.com',
+      apiBaseUrl: 'https://conflict-us.example.com',
+      cellRegion: 'us',
+    };
+    const brandNewDiverge: CellConfig = {
+      ...divergeUs,
+      id: 'https://diverge-eu.example.com',
+      apiBaseUrl: 'https://diverge-eu.example.com',
+      cellRegion: 'eu',
+    };
+    expect(() =>
+      useSessionStore.getState().addOrUpdateCells([brandNewDiverge, conflictingConverge], qc),
+    ).toThrow(/already paired/);
+
+    expect(useSessionStore.getState().pairedCells).toHaveLength(3);
+    expect(useSessionStore.getState().sessionEpoch).toBe(epochBefore);
+  });
 });
