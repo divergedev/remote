@@ -11,11 +11,13 @@ export interface SessionState {
   activeCellUrl: string | null;
   principalId: string | null;
   sessionEpoch: number;
+  cellsRevision: number;
   privacyVeilVisible: boolean;
   biometricLocked: boolean;
   lastBackgroundedAt: number | null;
   lastError: ParsedConvergeError | null;
   addOrUpdateCell: (cell: CellConfig, queryClient: QueryClient, activate?: boolean) => void;
+  addOrUpdateCells: (cells: CellConfig[], queryClient: QueryClient, activateCellUrl?: string | null) => void;
   removeCell: (apiBaseUrl: string, queryClient: QueryClient) => void;
   switchCell: (apiBaseUrl: string, queryClient: QueryClient) => void;
   setPrincipalId: (principalId: string | null, expectedCellUrl?: string | null, expectedEpoch?: number) => void;
@@ -35,6 +37,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   activeCellUrl: null,
   principalId: null,
   sessionEpoch: 0,
+  cellsRevision: 0,
   privacyVeilVisible: false,
   biometricLocked: false,
   lastBackgroundedAt: null,
@@ -64,14 +67,78 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         activeCellUrl: cell.apiBaseUrl,
         principalId: null,
         sessionEpoch: s.sessionEpoch + 1,
+        cellsRevision: s.cellsRevision + 1,
         lastError: null,
       }));
     } else {
-      set({ pairedCells: nextCells });
+      queryClient.removeQueries({ queryKey: ['diverge'] });
+      set((s) => ({ pairedCells: nextCells, cellsRevision: s.cellsRevision + 1 }));
+    }
+  },
+
+  addOrUpdateCells(cells, queryClient, activateCellUrl = null) {
+    if (cells.length === 0) {
+      return;
+    }
+    const batchUrls = new Set<string>();
+    const batchPlaneRegions = new Set<string>();
+    for (const cell of cells) {
+      const normRegion = cell.cellRegion.trim().toLowerCase();
+      const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
+      if (batchUrls.has(cell.apiBaseUrl)) {
+        throw new Error(`Pairing bundle contains duplicate origin "${cell.apiBaseUrl}".`);
+      }
+      batchUrls.add(cell.apiBaseUrl);
+      const planeRegionKey = `${normPlane}\0${normRegion}`;
+      if (batchPlaneRegions.has(planeRegionKey)) {
+        throw new Error(`Pairing bundle contains duplicate plane/region "${normPlane}/${normRegion}".`);
+      }
+      batchPlaneRegions.add(planeRegionKey);
+    }
+
+    const existing = get().pairedCells;
+    for (const cell of cells) {
+      const normRegion = cell.cellRegion.trim().toLowerCase();
+      const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
+      const conflict = existing.find(
+        (c) =>
+          c.apiBaseUrl !== cell.apiBaseUrl &&
+          (c.plane ?? 'converge').trim().toLowerCase() === normPlane &&
+          c.cellRegion.trim().toLowerCase() === normRegion,
+      );
+      if (conflict) {
+        throw new Error(
+          `Region "${normRegion}" (${normPlane}) is already paired to ${conflict.apiBaseUrl}. Remove that cell before pairing a different origin for the same region.`,
+        );
+      }
+    }
+
+    const retained = existing.filter((c) => !batchUrls.has(c.apiBaseUrl));
+    const nextCells = [...retained, ...cells];
+    if (activateCellUrl) {
+      if (!nextCells.some((c) => c.apiBaseUrl === activateCellUrl)) {
+        throw new Error(`Cannot activate unknown cell "${activateCellUrl}".`);
+      }
+      queryClient.clear();
+      useUIStore.getState().resetTransientState();
+      set((s) => ({
+        pairedCells: nextCells,
+        activeCellUrl: activateCellUrl,
+        principalId: null,
+        sessionEpoch: s.sessionEpoch + 1,
+        cellsRevision: s.cellsRevision + 1,
+        lastError: null,
+      }));
+    } else {
+      queryClient.removeQueries({ queryKey: ['diverge'] });
+      set((s) => ({ pairedCells: nextCells, cellsRevision: s.cellsRevision + 1 }));
     }
   },
 
   removeCell(apiBaseUrl, queryClient) {
+    if (!get().pairedCells.some((c) => c.apiBaseUrl === apiBaseUrl)) {
+      return;
+    }
     const nextCells = get().pairedCells.filter((c) => c.apiBaseUrl !== apiBaseUrl);
     if (get().activeCellUrl === apiBaseUrl) {
       queryClient.clear();
@@ -81,11 +148,13 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         activeCellUrl: nextCells[0]?.apiBaseUrl ?? null,
         principalId: null,
         sessionEpoch: s.sessionEpoch + 1,
+        cellsRevision: s.cellsRevision + 1,
         lastError: null,
       }));
     } else {
       set((s) => ({
         pairedCells: nextCells,
+        cellsRevision: s.cellsRevision + 1,
         lastError: s.lastError?.cellUrl === apiBaseUrl ? null : s.lastError,
       }));
     }

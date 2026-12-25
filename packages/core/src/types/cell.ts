@@ -46,9 +46,32 @@ export interface TokenSet {
 }
 
 export interface PairingPayload {
+  v?: 1;
   plane?: string;
   apiUrl: string;
   webUrl?: string;
   region?: string;
   displayName?: string;
+}
+
+export interface PairingBundleCell {
+  plane: string;
+  apiUrl: string;
+  webUrl?: string;
+  region?: string;
+  displayName?: string;
+}
+
+export interface PairingBundlePayload {
+  v: 2;
+  orgLabel?: string;
+  cells: PairingBundleCell[];
+}
+
+export type ParsedPairingInput = PairingPayload | PairingBundlePayload;
+
+export interface DiscoveredPairingBundle {
+  v: 2;
+  orgLabel?: string;
+  cells: CellConfig[];
 }

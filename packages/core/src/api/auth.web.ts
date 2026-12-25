@@ -25,6 +25,9 @@ export const authAdapter: AuthAdapter = {
   async getValidAccessToken() {
     return null;
   },
+  async saveTokens() {
+    // Web uses HttpOnly BFF session cookies (Zero Browser Storage).
+  },
   getDevBypassToken() {
     return null;
   },
