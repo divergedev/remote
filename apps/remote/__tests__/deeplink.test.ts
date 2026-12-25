@@ -43,6 +43,16 @@ describe('origin-first deep-link routing', () => {
       cell: usCell,
       targetPath: '/runs/wf-99',
     });
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/incidents/inc-7', [usCell])).toEqual({
+      ok: true,
+      cell: usCell,
+      targetPath: '/incidents/inc-7',
+    });
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/u/incidents/inc-42', [usCell])).toEqual({
+      ok: true,
+      cell: usCell,
+      targetPath: '/incidents/inc-42',
+    });
     expect(resolveOriginFirstDeepLink('https://studio-us.example.com/ui/ops', [usCell])).toEqual({
       ok: true,
       cell: usCell,
@@ -56,6 +66,10 @@ describe('origin-first deep-link routing', () => {
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/missions/../ops', [usCell]).ok).toBe(false);
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui//evil.com', [usCell]).ok).toBe(false);
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/missions/a/b', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/incidents/../ops', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/incidents/a/b', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/incidents/bad.id', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/incidents/', [usCell]).ok).toBe(false);
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/auth/mobile/callback?code=abc', [usCell]).ok).toBe(false);
   });
 });

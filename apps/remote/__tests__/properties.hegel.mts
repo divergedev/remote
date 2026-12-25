@@ -129,19 +129,24 @@ test('Hegel property: resolveOriginFirstDeepLink rejects traversal and double-sl
   hegel.test(
     (tc) => {
       const seg = tc.draw(gs.fromRegex('[a-z0-9_-]{1,12}'));
+      const prefix = tc.draw(gs.sampledFrom(['/missions/', '/runs/', '/incidents/']));
       const badKind = tc.draw(gs.sampledFrom(['..', '%2e%2e', '%2E%2E', '\\', '//']));
-      const badUrl = `https://events.example.com/ui/missions/${seg}${badKind}ops`;
+      const badUrl = `https://events.example.com/ui${prefix}${seg}${badKind}ops`;
       const res = resolveOriginFirstDeepLink(badUrl, [PAIRED_CELL]);
       assert.equal(res.ok, false, `Expected rejection for ${badUrl}`);
 
-      const goodUrl = `https://events.example.com/ui/missions/${seg}`;
+      const multiSegUrl = `https://events.example.com/ui${prefix}${seg}/extra`;
+      const multiRes = resolveOriginFirstDeepLink(multiSegUrl, [PAIRED_CELL]);
+      assert.equal(multiRes.ok, false, `Expected multi-segment rejection for ${multiSegUrl}`);
+
+      const goodUrl = `https://events.example.com/ui${prefix}${seg}`;
       const okRes = resolveOriginFirstDeepLink(goodUrl, [PAIRED_CELL]);
       assert.equal(okRes.ok, true, `Expected acceptance for ${goodUrl}`);
       if (okRes.ok) {
-        assert.equal(okRes.targetPath, `/missions/${seg}`);
+        assert.equal(okRes.targetPath, `${prefix}${seg}`);
       }
     },
-    { testCases: 80 },
+    { testCases: 100 },
   );
 });
 

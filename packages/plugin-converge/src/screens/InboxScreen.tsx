@@ -10,8 +10,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { formatTimestamp, useActionInbox } from '../api/queries';
-import { useSessionStore } from '@divergedev/remote-core';
-import { useTheme } from '@divergedev/remote-core';
+import { PluginSlots, useSessionStore, useTheme } from '@divergedev/remote-core';
 
 export default function InboxScreen() {
   const theme = useTheme();
@@ -121,6 +120,8 @@ export default function InboxScreen() {
           );
         })
       )}
+
+      <PluginSlots slot="inbox.sections" context={{ limit: 20 }} />
     </ScrollView>
   );
 }

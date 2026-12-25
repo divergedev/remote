@@ -1,7 +1,10 @@
 export * from './plugin';
 export * from './api/queries';
+export * from './components/DivergeIncidentSection';
+export * from './components/DivergeInboxSection';
 export * from './components/DivergeRunLinkSlot';
 export * from './components/LogTailViewer';
+export * from './components/environment-alerts';
 export { default as DivergeHubScreen } from './screens/DivergeHubScreen';
 export { default as DivergeEnvDetailScreen } from './screens/DivergeEnvDetailScreen';
 export { default as DivergeGroupDetailScreen } from './screens/DivergeGroupDetailScreen';

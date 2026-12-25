@@ -6,7 +6,12 @@ export type PluginSlotId =
   | 'inbox.sections'
   | 'mission.detail.links'
   | 'run.detail.links'
+  | 'incident.detail.sections'
   | 'ops.sections';
+
+export interface IncidentDetailSectionsContext {
+  incidentId: string;
+}
 
 export interface PluginVisibilityContext {
   activeCell: CellConfig | null;

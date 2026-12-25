@@ -34,7 +34,7 @@ export const convergePlugin: RemotePlugin = {
     { id: 'catalog', href: '/(tabs)/catalog', match: '/catalog', label: 'Catalog', order: 40 },
     { id: 'ops', href: '/(tabs)/ops', match: '/ops', label: 'Ops', order: 50 },
   ],
-  deepLinkPrefixes: ['/inbox', '/missions', '/runs', '/floor', '/catalog', '/ops'],
+  deepLinkPrefixes: ['/inbox', '/missions', '/runs', '/incidents', '/floor', '/catalog', '/ops'],
   RootBridge: ConvergePushBridge,
   SessionBanner: ConvergeSessionBanner,
   onCellUnpair: async (cell) => {

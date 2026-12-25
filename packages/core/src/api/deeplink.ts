@@ -40,7 +40,7 @@ function normalizeTargetPath(rawPathname: string): string | null {
     return EXACT_ROUTES[normalized];
   }
 
-  for (const prefix of ['/missions/', '/runs/']) {
+  for (const prefix of ['/missions/', '/runs/', '/incidents/']) {
     if (normalized.startsWith(prefix)) {
       const id = normalized.slice(prefix.length);
       if (id && !id.includes('/') && !id.includes('.') && !/\s/.test(id)) {
