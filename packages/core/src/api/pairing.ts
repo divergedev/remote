@@ -28,7 +28,7 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const NUMERIC_OR_HEX_HOST_RE = /^(?:0x[0-9a-f]+|\d+)$/i;
 const IDENTIFIER_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F]/;
+const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/;
 
 const SENSITIVE_KEY_RE =
   /(secret|token|password|passwd|credential|cookie|session|authorization|apikey|api_key|bearer|privatekey|private_key|clientsecret|client_secret|jwt|passphrase|verifier|pkce|authcode|auth_code|signature|nonce|access_key|accesskey|refresh_key|refreshkey)/i;
@@ -329,7 +329,7 @@ export function parsePairingInput(raw: string, opts: PairingValidationOptions = 
     }
     const apiUrl = normalizeOriginUrl(parsed.apiUrl, opts);
     let webUrl: string | undefined;
-    if (parsed.webUrl !== undefined) {
+    if (parsed.webUrl !== undefined && parsed.webUrl !== null) {
       if (typeof parsed.webUrl !== 'string') {
         throw new Error('Pairing QR JSON field "webUrl" must be a string.');
       }
@@ -337,14 +337,22 @@ export function parsePairingInput(raw: string, opts: PairingValidationOptions = 
         webUrl = normalizeOriginUrl(parsed.webUrl, opts);
       }
     }
-    const region = normalizeOptionalIdentifier(parsed.region, 'region', 'Pairing QR JSON');
+    const region = normalizeOptionalIdentifier(
+      parsed.region === null ? undefined : parsed.region,
+      'region',
+      'Pairing QR JSON',
+    );
     const displayName = normalizeOptionalLabel(
-      parsed.displayName,
+      parsed.displayName === null ? undefined : parsed.displayName,
       'displayName',
       MAX_DISPLAY_NAME_CHARS,
       'Pairing QR JSON',
     );
-    const plane = normalizeOptionalIdentifier(parsed.plane, 'plane', 'Pairing QR JSON');
+    const plane = normalizeOptionalIdentifier(
+      parsed.plane === null ? undefined : parsed.plane,
+      'plane',
+      'Pairing QR JSON',
+    );
     const result: PairingPayload = { plane, apiUrl, webUrl, region, displayName };
     if (parsed.v === 1) {
       result.v = 1;
@@ -380,8 +388,8 @@ export function validateAuthDiscovery(
     throw new Error('/auth/config is missing mobileClientId.');
   }
 
-  const apiBaseUrl = doc.apiBaseUrl ? normalizeOriginUrl(doc.apiBaseUrl, opts) : normalizeOriginUrl(fallbackApiBaseUrl, opts);
-  const webBaseUrl = doc.webBaseUrl ? normalizeOriginUrl(doc.webBaseUrl, opts) : apiBaseUrl;
+  const apiBaseUrl = doc.apiBaseUrl?.trim() ? normalizeOriginUrl(doc.apiBaseUrl, opts) : normalizeOriginUrl(fallbackApiBaseUrl, opts);
+  const webBaseUrl = doc.webBaseUrl?.trim() ? normalizeOriginUrl(doc.webBaseUrl, opts) : apiBaseUrl;
 
   const rawRedirect = (
     doc.redirectUri ?? (isDiverge ? `${apiBaseUrl}/auth/mobile/callback` : '')
@@ -418,7 +426,20 @@ export function validateAuthDiscovery(
       : ['openid', 'profile', 'email', 'offline_access'];
 
   const cellRegion = (doc.cellRegion ?? 'default').trim().toLowerCase() || 'default';
-  const displayName = (doc.displayName ?? `${cellRegion.toUpperCase()} (${new URL(apiBaseUrl).host})`).trim();
+  const rawDisplayName = doc.displayName === undefined || doc.displayName === null
+    ? `${cellRegion.toUpperCase()} (${new URL(apiBaseUrl).host})`
+    : doc.displayName;
+  if (typeof rawDisplayName !== 'string') {
+    throw new Error('/auth/config field "displayName" must be a string.');
+  }
+  const displayName =
+    rawDisplayName.trim() || `${cellRegion.toUpperCase()} (${new URL(apiBaseUrl).host})`;
+  if (displayName.length > MAX_DISPLAY_NAME_CHARS) {
+    throw new Error(`/auth/config field "displayName" exceeds maximum length of ${MAX_DISPLAY_NAME_CHARS}.`);
+  }
+  if (CONTROL_CHAR_RE.test(displayName)) {
+    throw new Error('/auth/config field "displayName" must not contain control characters.');
+  }
   const universalLinkHost = (doc.universalLinkHost ?? redirectParsed.host).trim().toLowerCase();
 
   return {
@@ -479,11 +500,11 @@ export async function discoverCellConfig(
   const cfg = validateAuthDiscovery(
     {
       ...doc,
-      plane: doc.plane ?? parsed.plane,
-      apiBaseUrl: doc.apiBaseUrl ?? apiBaseUrl,
-      webBaseUrl: doc.webBaseUrl ?? parsed.webUrl,
-      cellRegion: doc.cellRegion ?? parsed.region,
-      displayName: doc.displayName ?? parsed.displayName,
+      plane: doc.plane?.trim() ? doc.plane : parsed.plane,
+      apiBaseUrl: doc.apiBaseUrl?.trim() ? doc.apiBaseUrl : apiBaseUrl,
+      webBaseUrl: doc.webBaseUrl?.trim() ? doc.webBaseUrl : parsed.webUrl,
+      cellRegion: doc.cellRegion?.trim() ? doc.cellRegion : parsed.region,
+      displayName: doc.displayName?.trim() ? doc.displayName : parsed.displayName,
     },
     apiBaseUrl,
     opts,
@@ -597,18 +618,30 @@ export async function discoverPairingBundle(
           }
         }
 
-        return validateAuthDiscovery(
+        const resolved = validateAuthDiscovery(
           {
             ...doc,
-            plane: doc.plane ?? cellInput.plane,
-            apiBaseUrl: doc.apiBaseUrl ?? apiBaseUrl,
-            webBaseUrl: doc.webBaseUrl ?? cellInput.webUrl,
-            cellRegion: doc.cellRegion ?? cellInput.region,
-            displayName: doc.displayName ?? cellInput.displayName,
+            plane: doc.plane?.trim() ? doc.plane : cellInput.plane,
+            apiBaseUrl: doc.apiBaseUrl?.trim() ? doc.apiBaseUrl : apiBaseUrl,
+            webBaseUrl: doc.webBaseUrl?.trim() ? doc.webBaseUrl : cellInput.webUrl,
+            cellRegion: doc.cellRegion?.trim() ? doc.cellRegion : cellInput.region,
+            displayName: doc.displayName?.trim() ? doc.displayName : cellInput.displayName,
           },
           apiBaseUrl,
           opts,
         );
+        const resolvedPlane = (resolved.plane ?? 'converge').trim().toLowerCase();
+        if (resolvedPlane !== cellInput.plane) {
+          throw new Error(
+            `Auth discovery plane mismatch for ${apiBaseUrl}: expected "${cellInput.plane}", got "${resolvedPlane}".`,
+          );
+        }
+        if (cellInput.region !== undefined && resolved.cellRegion !== cellInput.region) {
+          throw new Error(
+            `Auth discovery region mismatch for ${apiBaseUrl}: expected "${cellInput.region}", got "${resolved.cellRegion}".`,
+          );
+        }
+        return resolved;
       }),
     );
 

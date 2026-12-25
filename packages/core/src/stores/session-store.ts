@@ -11,6 +11,7 @@ export interface SessionState {
   activeCellUrl: string | null;
   principalId: string | null;
   sessionEpoch: number;
+  cellsRevision: number;
   privacyVeilVisible: boolean;
   biometricLocked: boolean;
   lastBackgroundedAt: number | null;
@@ -36,6 +37,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   activeCellUrl: null,
   principalId: null,
   sessionEpoch: 0,
+  cellsRevision: 0,
   privacyVeilVisible: false,
   biometricLocked: false,
   lastBackgroundedAt: null,
@@ -65,10 +67,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         activeCellUrl: cell.apiBaseUrl,
         principalId: null,
         sessionEpoch: s.sessionEpoch + 1,
+        cellsRevision: s.cellsRevision + 1,
         lastError: null,
       }));
     } else {
-      set({ pairedCells: nextCells });
+      set((s) => ({ pairedCells: nextCells, cellsRevision: s.cellsRevision + 1 }));
     }
   },
 
@@ -123,14 +126,18 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         activeCellUrl: activateCellUrl,
         principalId: null,
         sessionEpoch: s.sessionEpoch + 1,
+        cellsRevision: s.cellsRevision + 1,
         lastError: null,
       }));
     } else {
-      set({ pairedCells: nextCells });
+      set((s) => ({ pairedCells: nextCells, cellsRevision: s.cellsRevision + 1 }));
     }
   },
 
   removeCell(apiBaseUrl, queryClient) {
+    if (!get().pairedCells.some((c) => c.apiBaseUrl === apiBaseUrl)) {
+      return;
+    }
     const nextCells = get().pairedCells.filter((c) => c.apiBaseUrl !== apiBaseUrl);
     if (get().activeCellUrl === apiBaseUrl) {
       queryClient.clear();
@@ -140,11 +147,13 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         activeCellUrl: nextCells[0]?.apiBaseUrl ?? null,
         principalId: null,
         sessionEpoch: s.sessionEpoch + 1,
+        cellsRevision: s.cellsRevision + 1,
         lastError: null,
       }));
     } else {
       set((s) => ({
         pairedCells: nextCells,
+        cellsRevision: s.cellsRevision + 1,
         lastError: s.lastError?.cellUrl === apiBaseUrl ? null : s.lastError,
       }));
     }

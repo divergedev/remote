@@ -556,4 +556,87 @@ describe('discoverPairingBundle atomic parallel discovery', () => {
       /timed out/i,
     );
   });
+
+  it('retains explicit bundle plane and region when discovery returns blank strings', async () => {
+    const blankFieldsFetch = jest.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      redirected: false,
+      url,
+      json: async () =>
+        url.includes('diverge')
+          ? {
+              plane: '   ',
+              oidcEnabled: true,
+              issuerUrl: 'https://id.example.com',
+              cliClientId: 'diverge-cli',
+              apiBaseUrl: 'https://diverge-us.example.com',
+              cellRegion: '   ',
+              displayName: '   ',
+            }
+          : makeDiscoveryDoc({
+              apiBaseUrl: url.replace('/auth/config', ''),
+              plane: '   ',
+              cellRegion: '   ',
+              webBaseUrl: '   ',
+              displayName: '   ',
+            }),
+    })) as unknown as typeof fetch;
+
+    const resolved = await discoverPairingBundle(bundleJson, blankFieldsFetch);
+    expect(resolved.cells[0].plane).toBe('converge');
+    expect(resolved.cells[0].cellRegion).toBe('us');
+    expect(resolved.cells[1].plane).toBe('converge');
+    expect(resolved.cells[1].cellRegion).toBe('eu');
+    expect(resolved.cells[2].plane).toBe('diverge');
+    expect(resolved.cells[2].cellRegion).toBe('us');
+  });
+
+  it('treats null optional v1 fields as absent and rejects bidi/C1 controls', () => {
+    const v1WithNulls = parsePairingInput(
+      JSON.stringify({
+        v: 1,
+        apiUrl: 'https://api.example.com',
+        webUrl: null,
+        region: null,
+        displayName: null,
+        plane: null,
+      }),
+    );
+    expect(v1WithNulls).toEqual({
+      v: 1,
+      apiUrl: 'https://api.example.com',
+      webUrl: undefined,
+      region: undefined,
+      displayName: undefined,
+      plane: undefined,
+    });
+
+    expect(() =>
+      parsePairingInput(
+        JSON.stringify({
+          v: 2,
+          orgLabel: 'Acme\u202E Corp',
+          cells: [{ plane: 'converge', apiUrl: 'https://api.example.com', region: 'us' }],
+        }),
+      ),
+    ).toThrow(/control characters/i);
+
+    expect(() =>
+      parsePairingInput(
+        JSON.stringify({
+          v: 1,
+          apiUrl: 'https://api.example.com',
+          displayName: 'Lab\u0085Cell',
+        }),
+      ),
+    ).toThrow(/control characters/i);
+
+    expect(() =>
+      validateAuthDiscovery(
+        makeDiscoveryDoc({ displayName: 'Spoofed\u2067Name' }),
+        'https://converge-us.example.com',
+      ),
+    ).toThrow(/control characters/i);
+  });
 });

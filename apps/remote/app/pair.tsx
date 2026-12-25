@@ -31,15 +31,48 @@ interface PendingTrustConfirmation {
   cells: CellConfig[];
 }
 
-function findRegionConflict(existing: CellConfig[], candidate: CellConfig): CellConfig | undefined {
+function findRegionConflict(
+  existing: CellConfig[],
+  candidate: CellConfig,
+  replacedOrigins?: Set<string>,
+): CellConfig | undefined {
   const normRegion = candidate.cellRegion.trim().toLowerCase();
   const normPlane = (candidate.plane ?? 'converge').trim().toLowerCase();
   return existing.find(
     (c) =>
+      !replacedOrigins?.has(c.apiBaseUrl) &&
       c.apiBaseUrl !== candidate.apiBaseUrl &&
       (c.plane ?? 'converge').trim().toLowerCase() === normPlane &&
       c.cellRegion.trim().toLowerCase() === normRegion,
   );
+}
+
+function existingCellRequiresReauth(candidate: CellConfig, existing: CellConfig): boolean {
+  return (
+    existing.issuer !== candidate.issuer ||
+    existing.mobileClientId !== candidate.mobileClientId ||
+    existing.redirectUri !== candidate.redirectUri ||
+    (existing.plane ?? 'converge').trim().toLowerCase() !==
+      (candidate.plane ?? 'converge').trim().toLowerCase()
+  );
+}
+
+async function rollbackTemporarySignIns(
+  signedIn: CellConfig[],
+  alreadyPairedUrls: Set<string>,
+): Promise<string | null> {
+  const toClear = signedIn.filter((c) => !alreadyPairedUrls.has(c.apiBaseUrl));
+  if (toClear.length === 0) {
+    return null;
+  }
+  const results = await Promise.allSettled(toClear.map((c) => authAdapter.signOut(c)));
+  const failedUrls = results
+    .map((res, idx) => (res.status === 'rejected' ? toClear[idx].apiBaseUrl : null))
+    .filter((u): u is string => u !== null);
+  if (failedUrls.length === 0) {
+    return null;
+  }
+  return `Failed to clear temporary credentials for: ${failedUrls.join(', ')}.`;
 }
 
 export default function PairScreen() {
@@ -76,8 +109,9 @@ export default function PairScreen() {
       const existingCells = useSessionStore.getState().pairedCells;
       if (isPairingBundle(parsed)) {
         const bundle = await discoverPairingBundle(parsed, globalThis.fetch, { isDev: __DEV__ });
+        const replacedOrigins = new Set(bundle.cells.map((c) => c.apiBaseUrl));
         for (const cell of bundle.cells) {
-          const conflict = findRegionConflict(existingCells, cell);
+          const conflict = findRegionConflict(existingCells, cell, replacedOrigins);
           if (conflict) {
             const normRegion = cell.cellRegion.trim().toLowerCase();
             const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
@@ -121,29 +155,72 @@ export default function PairScreen() {
     inFlightRef.current = true;
     setError(null);
     setBusy(true);
-    const startEpoch = useSessionStore.getState().sessionEpoch;
-    const alreadyPairedUrls = new Set(useSessionStore.getState().pairedCells.map((c) => c.apiBaseUrl));
+    const startState = useSessionStore.getState();
+    const startEpoch = startState.sessionEpoch;
+    const startCellsRevision = startState.cellsRevision;
+    const alreadyPairedByUrl = new Map(startState.pairedCells.map((c) => [c.apiBaseUrl, c]));
+    const alreadyPairedUrls = new Set(alreadyPairedByUrl.keys());
     const newlySignedIn: CellConfig[] = [];
+    const hasSessionChanged = () => {
+      const current = useSessionStore.getState();
+      if (current.sessionEpoch !== startEpoch) {
+        return true;
+      }
+      if (pendingTrust.isBundle && current.cellsRevision !== startCellsRevision) {
+        return true;
+      }
+      return false;
+    };
     try {
       if (Platform.OS !== 'web') {
-        for (const cell of pendingTrust.cells) {
-          if (!cell.devBypassToken) {
-            await authAdapter.signIn(cell);
+        const signInQueue = pendingTrust.isBundle
+          ? [
+              // Sign in brand-new cells before re-authenticating any existing cells whose
+              // identity metadata changed, preserving live credentials if enrollment fails.
+              ...pendingTrust.cells.filter(
+                (c) => !alreadyPairedByUrl.has(c.apiBaseUrl) && !c.devBypassToken,
+              ),
+              ...pendingTrust.cells.filter((c) => {
+                if (c.devBypassToken) {
+                  return false;
+                }
+                const existing = alreadyPairedByUrl.get(c.apiBaseUrl);
+                return Boolean(existing) && existingCellRequiresReauth(c, existing!);
+              }),
+            ]
+          : pendingTrust.cells.filter((c) => !c.devBypassToken);
+
+        for (const cell of signInQueue) {
+          await authAdapter.signIn(cell);
+          if (!alreadyPairedUrls.has(cell.apiBaseUrl)) {
             newlySignedIn.push(cell);
           }
-          if (useSessionStore.getState().sessionEpoch !== startEpoch) {
-            await Promise.allSettled(
-              newlySignedIn
-                .filter((c) => !alreadyPairedUrls.has(c.apiBaseUrl))
-                .map((c) => authAdapter.signOut(c)),
-            );
+          if (hasSessionChanged()) {
+            const cleanupError = await rollbackTemporarySignIns(newlySignedIn, alreadyPairedUrls);
             setPendingTrust(null);
+            if (cleanupError) {
+              setError(`Pairing was canceled because the session changed. ${cleanupError}`);
+            } else if (
+              pendingTrust.isBundle &&
+              useSessionStore.getState().cellsRevision !== startCellsRevision
+            ) {
+              setError('Pairing was canceled because paired cells changed during sign-in.');
+            }
             return;
           }
         }
       }
-      if (useSessionStore.getState().sessionEpoch !== startEpoch) {
+      if (hasSessionChanged()) {
+        const cleanupError = await rollbackTemporarySignIns(newlySignedIn, alreadyPairedUrls);
         setPendingTrust(null);
+        if (cleanupError) {
+          setError(`Pairing was canceled because the session changed. ${cleanupError}`);
+        } else if (
+          pendingTrust.isBundle &&
+          useSessionStore.getState().cellsRevision !== startCellsRevision
+        ) {
+          setError('Pairing was canceled because paired cells changed during sign-in.');
+        }
         return;
       }
 
@@ -171,14 +248,9 @@ export default function PairScreen() {
       setPendingTrust(null);
       router.replace((isDiverge ? '/p/diverge/hub' : '/(tabs)/inbox') as never);
     } catch (err) {
-      if (newlySignedIn.length > 0) {
-        await Promise.allSettled(
-          newlySignedIn
-            .filter((c) => !alreadyPairedUrls.has(c.apiBaseUrl))
-            .map((c) => authAdapter.signOut(c)),
-        );
-      }
-      setError(err instanceof Error ? err.message : String(err));
+      const cleanupError = await rollbackTemporarySignIns(newlySignedIn, alreadyPairedUrls);
+      const primaryMsg = err instanceof Error ? err.message : String(err);
+      setError(cleanupError ? `${primaryMsg} (${cleanupError})` : primaryMsg);
     } finally {
       inFlightRef.current = false;
       setBusy(false);
