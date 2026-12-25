@@ -69,6 +69,9 @@ describe('origin-first deep-link routing', () => {
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/incidents/../ops', [usCell]).ok).toBe(false);
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/incidents/a/b', [usCell]).ok).toBe(false);
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/incidents/bad.id', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/incidents/bad%2eid', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/incidents/inc-%', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/incidents/a%2fb', [usCell]).ok).toBe(false);
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/incidents/', [usCell]).ok).toBe(false);
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/auth/mobile/callback?code=abc', [usCell]).ok).toBe(false);
   });

@@ -50,11 +50,20 @@ const IMPACT_ORDER: Record<string, number> = {
 export default function WarRoomScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, cell, targetUnverified } = useLocalSearchParams<{
+    id?: string;
+    cell?: string;
+    targetUnverified?: string;
+  }>();
   const incidentId = safeDecodeParam(id);
+  const expectedCellUrl = safeDecodeParam(cell);
+  const isTargetUnverified = targetUnverified === '1';
 
   const activeCell = useSessionStore((s) => s.getActiveCellForPlane('converge'));
   const isDisconnected = Platform.OS !== 'web' && !activeCell;
+  const targetCellMismatch =
+    isTargetUnverified ||
+    (expectedCellUrl !== '' && activeCell !== null && activeCell.apiBaseUrl !== expectedCellUrl);
 
   const identityQ = useCallerIdentity();
   const summaryQ = useFactorySummary();
@@ -125,8 +134,15 @@ export default function WarRoomScreen() {
   const canResetCanary = Boolean(capabilities?.canResetCanary);
   const flagsHint = capabilities?.elevationHints?.['flags:write'] ?? '';
   const canaryHint = capabilities?.elevationHints?.['canary:reset'] ?? '';
-  const freezeDisabled = isDisconnected || !canWriteFlags || Boolean(flagsQ.isError && summaryQ.isError);
-  const resetDisabled = isDisconnected || !canResetCanary || Boolean(summaryQ.isError);
+  const hasKnownFlags = flags != null;
+  const freezeDisabled =
+    isDisconnected ||
+    targetCellMismatch ||
+    !canWriteFlags ||
+    !hasKnownFlags ||
+    Boolean(flagsQ.isError && summaryQ.isError);
+  const resetDisabled =
+    isDisconnected || targetCellMismatch || !canResetCanary || Boolean(summaryQ.isError);
 
   const isLoading = summaryQ.isLoading && flagsQ.isLoading && runsQ.isLoading;
   const isRefreshing = summaryQ.isRefetching || flagsQ.isRefetching || runsQ.isRefetching;
@@ -149,6 +165,7 @@ export default function WarRoomScreen() {
           </Text>
           <Text style={[styles.hint, { color: theme.textMuted }]}>
             {incidentId ? `Incident: ${incidentId}` : 'Live containment & blast-radius view'}
+            {activeCell ? ` · Target: ${activeCell.displayName}` : ''}
           </Text>
         </View>
         <Pressable
@@ -194,52 +211,100 @@ export default function WarRoomScreen() {
           <View
             style={[
               styles.pill,
-              { backgroundColor: flags?.paused ? theme.dangerBg : theme.okBg },
+              {
+                backgroundColor:
+                  flags == null
+                    ? theme.surfaceAlt
+                    : flags.paused
+                      ? theme.dangerBg
+                      : theme.okBg,
+              },
             ]}
           >
             <Text
               style={[
                 styles.pillText,
-                { color: flags?.paused ? theme.dangerText : theme.okText },
+                {
+                  color:
+                    flags == null
+                      ? theme.textMuted
+                      : flags.paused
+                        ? theme.dangerText
+                        : theme.okText,
+                },
               ]}
             >
-              Factory: {flags?.paused ? 'PAUSED' : 'ACTIVE'}
+              Factory: {flags == null ? 'UNKNOWN' : flags.paused ? 'PAUSED' : 'ACTIVE'}
             </Text>
           </View>
           <View
             style={[
               styles.pill,
-              { backgroundColor: flags?.autoMergePaused ? theme.warnBg : theme.okBg },
+              {
+                backgroundColor:
+                  flags == null
+                    ? theme.surfaceAlt
+                    : flags.autoMergePaused
+                      ? theme.warnBg
+                      : theme.okBg,
+              },
             ]}
           >
             <Text
               style={[
                 styles.pillText,
-                { color: flags?.autoMergePaused ? theme.warnText : theme.okText },
+                {
+                  color:
+                    flags == null
+                      ? theme.textMuted
+                      : flags.autoMergePaused
+                        ? theme.warnText
+                        : theme.okText,
+                },
               ]}
             >
-              Auto-Merge: {flags?.autoMergePaused ? 'PAUSED' : 'ACTIVE'}
+              Auto-Merge:{' '}
+              {flags == null ? 'UNKNOWN' : flags.autoMergePaused ? 'PAUSED' : 'ACTIVE'}
             </Text>
           </View>
           <View
             style={[
               styles.pill,
-              { backgroundColor: summary?.canaryCircuitOpen ? theme.dangerBg : theme.okBg },
+              {
+                backgroundColor:
+                  summary == null
+                    ? theme.surfaceAlt
+                    : summary.canaryCircuitOpen
+                      ? theme.dangerBg
+                      : theme.okBg,
+              },
             ]}
           >
             <Text
               style={[
                 styles.pillText,
-                { color: summary?.canaryCircuitOpen ? theme.dangerText : theme.okText },
+                {
+                  color:
+                    summary == null
+                      ? theme.textMuted
+                      : summary.canaryCircuitOpen
+                        ? theme.dangerText
+                        : theme.okText,
+                },
               ]}
             >
-              Canary Breaker: {summary?.canaryCircuitOpen ? 'OPEN' : 'CLOSED'}
+              Canary Breaker:{' '}
+              {summary == null
+                ? 'UNKNOWN'
+                : summary.canaryCircuitOpen
+                  ? 'OPEN'
+                  : 'CLOSED'}
             </Text>
           </View>
         </View>
         <Text style={[styles.meta, { color: theme.textMuted }]}>
-          Active: {summary?.activeRuns ?? 0} · Paused: {summary?.pausedRuns ?? 0} · Escalated:{' '}
-          {summary?.escalatedRuns ?? 0} · Failed: {summary?.failedRuns ?? 0}
+          Active: {summary?.activeRuns ?? '—'} · Paused: {summary?.pausedRuns ?? '—'} · Escalated:{' '}
+          {summary?.escalatedRuns ?? '—'} · Failed: {summary?.failedRuns ?? '—'}
         </Text>
       </View>
 
@@ -254,6 +319,10 @@ export default function WarRoomScreen() {
 
         {runsQ.isLoading && runs.length === 0 ? (
           <ActivityIndicator color={theme.primary} style={{ marginTop: 8 }} />
+        ) : runsQ.isError && runs.length === 0 ? (
+          <Text style={[styles.meta, { color: theme.dangerText }]}>
+            Unable to load recent runs.
+          </Text>
         ) : sortedRuns.length === 0 ? (
           <Text style={[styles.meta, { color: theme.textMuted }]}>No recent runs recorded.</Text>
         ) : (
@@ -326,7 +395,19 @@ export default function WarRoomScreen() {
         </Text>
         <Text style={[styles.meta, { color: theme.textMuted }]}>
           All emergency actions require an audit reason and slide confirmation.
+          {activeCell ? ` Target cell: ${activeCell.displayName} (${activeCell.apiBaseUrl}).` : ''}
         </Text>
+        {targetCellMismatch ? (
+          <View
+            accessibilityRole="alert"
+            style={[styles.alertCard, { borderColor: theme.warn, backgroundColor: theme.warnBg }]}
+          >
+            <Text style={[styles.alertText, { color: theme.warnText }]}>
+              Containment actions are disabled because the link target Converge cell could not be
+              verified against the active cell.
+            </Text>
+          </View>
+        ) : null}
 
         {actionError ? (
           <View
@@ -357,16 +438,25 @@ export default function WarRoomScreen() {
           onConfirm={async (reason) => {
             setActionError(null);
             setActionNotice(null);
+            if (!flags) {
+              setActionError('Current control flags are unavailable; refresh before changing factory state.');
+              return;
+            }
             try {
-              const nextPaused = !flags?.paused;
-              await setFlags.mutateAsync({
+              const nextPaused = !flags.paused;
+              const resp = await setFlags.mutateAsync({
                 paused: nextPaused,
-                autoMergePaused: Boolean(flags?.autoMergePaused),
+                autoMergePaused: Boolean(flags.autoMergePaused),
                 reason,
               });
-              setActionNotice(
-                nextPaused ? 'Factory execution paused.' : 'Factory execution resumed.',
-              );
+              const returnedFlags = (resp as { flags?: { paused?: boolean } } | undefined)?.flags;
+              if (returnedFlags && typeof returnedFlags.paused === 'boolean') {
+                setActionNotice(
+                  returnedFlags.paused ? 'Factory execution paused.' : 'Factory execution resumed.',
+                );
+              } else {
+                setActionNotice('Control flag update accepted; awaiting refreshed status.');
+              }
             } catch (err) {
               setActionError(err instanceof Error ? err.message : String(err));
             }
@@ -388,8 +478,15 @@ export default function WarRoomScreen() {
             setActionError(null);
             setActionNotice(null);
             try {
-              await resetCanary.mutateAsync(reason);
-              setActionNotice('Canary circuit breaker reset.');
+              const resp = await resetCanary.mutateAsync(reason);
+              const didReset = (resp as { circuitReset?: boolean } | undefined)?.circuitReset;
+              if (didReset === true) {
+                setActionNotice('Canary circuit breaker reset.');
+              } else if (didReset === false) {
+                setActionError('Canary circuit breaker was not reset by the server.');
+              } else {
+                setActionNotice('Canary reset request accepted; awaiting refreshed status.');
+              }
             } catch (err) {
               setActionError(err instanceof Error ? err.message : String(err));
             }

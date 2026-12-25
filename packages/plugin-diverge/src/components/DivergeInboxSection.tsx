@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTheme, type CellConfig, type PluginSlotProps } from '@divergedev/remote-core';
@@ -21,11 +21,23 @@ function DivergeInboxSectionContent({ cell, limit }: { cell: CellConfig; limit: 
   const costQ = useDivergeCostSummary();
   const extendTTL = useExtendEnvironmentTTL();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    const maybeTimer = timer as unknown as { unref?: () => void };
+    if (typeof maybeTimer.unref === 'function') {
+      maybeTimer.unref();
+    }
+    return () => clearInterval(timer);
+  }, []);
 
   const alertEnvs = useMemo(() => {
     const envs = envsQ.data?.environments ?? [];
-    return collectEnvironmentAlerts(envs).slice(0, limit);
-  }, [envsQ.data?.environments, limit]);
+    return collectEnvironmentAlerts(envs, nowMs).slice(0, limit);
+  }, [envsQ.data?.environments, limit, nowMs]);
 
   const budgetWarnings = useMemo(() => {
     const byNs = costQ.data?.byNamespace ?? [];

@@ -96,7 +96,15 @@ function RemoteShell() {
       if (state.activeCellUrl !== res.cell.apiBaseUrl) {
         state.switchCell(res.cell.apiBaseUrl, queryClient);
       }
-      router.push(res.targetPath as never);
+      let nextPath = res.targetPath;
+      if (nextPath.startsWith('/incidents/')) {
+        const plane = (res.cell.plane ?? 'converge').trim().toLowerCase();
+        nextPath =
+          plane === 'converge'
+            ? `${nextPath}?cell=${encodeURIComponent(res.cell.apiBaseUrl)}`
+            : `${nextPath}?targetUnverified=1`;
+      }
+      router.push(nextPath as never);
     };
 
     void Linking.getInitialURL().then(handleUrl);

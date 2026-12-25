@@ -20,20 +20,23 @@ export default function InboxScreen() {
 
   if (Platform.OS !== 'web' && !activeCell) {
     return (
-      <View style={[styles.emptyWrap, { backgroundColor: theme.bg }]}>
-        <Text style={[styles.heading, { color: theme.text }]}>Welcome to Converge</Text>
-        <Text style={[styles.hint, { color: theme.textMuted }]}>
-          Pair a Converge cell to review pending approvals, missions, and operations.
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Pair a cell"
-          onPress={() => router.push('/pair')}
-          style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
-        >
-          <Text style={{ color: theme.primaryText, fontWeight: '700' }}>Pair a Cell</Text>
-        </Pressable>
-      </View>
+      <ScrollView contentContainerStyle={styles.container}>
+        <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Text style={[styles.heading, { color: theme.text }]}>Welcome to Converge</Text>
+          <Text style={[styles.hint, { color: theme.textMuted, textAlign: 'center' }]}>
+            Pair a Converge cell to review pending approvals, missions, and operations.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Pair a cell"
+            onPress={() => router.push('/pair')}
+            style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+          >
+            <Text style={{ color: theme.primaryText, fontWeight: '700' }}>Pair a Cell</Text>
+          </Pressable>
+        </View>
+        <PluginSlots slot="inbox.sections" context={{ limit: 20 }} />
+      </ScrollView>
     );
   }
 
@@ -127,6 +130,13 @@ export default function InboxScreen() {
 }
 
 const styles = StyleSheet.create({
+  emptyCard: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 24,
+    alignItems: 'center',
+    gap: 10,
+  },
   emptyWrap: {
     flex: 1,
     alignItems: 'center',

@@ -76,7 +76,7 @@ export default function FloorScreen() {
 
       <Text style={[styles.sectionTitle, { color: theme.text }]}>Recent Runs</Text>
       <View
-        accessibilityRole="tablist"
+        accessibilityRole="none"
         accessibilityLabel="Filter runs by state"
         style={styles.filterRow}
       >
@@ -85,7 +85,7 @@ export default function FloorScreen() {
           return (
             <Pressable
               key={opt.id}
-              accessibilityRole="tab"
+              accessibilityRole="button"
               accessibilityLabel={`Filter runs: ${opt.label}`}
               accessibilityState={{ selected }}
               onPress={() => setFilter(opt.id)}

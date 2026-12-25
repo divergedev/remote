@@ -253,7 +253,8 @@ describe('WarRoomScreen', () => {
     await renderWithPlugins(<WarRoomScreen />);
 
     expect(screen.getByText('Incident War Room')).toBeTruthy();
-    expect(screen.getByText('Incident: inc-101')).toBeTruthy();
+    expect(screen.getByText(/Incident: inc-101/)).toBeTruthy();
+    expect(screen.getByText(/Target: Converge US/)).toBeTruthy();
     expect(screen.getByText('Factory: ACTIVE')).toBeTruthy();
     expect(screen.getByText('Auto-Merge: PAUSED')).toBeTruthy();
     expect(screen.getByText('Canary Breaker: OPEN')).toBeTruthy();

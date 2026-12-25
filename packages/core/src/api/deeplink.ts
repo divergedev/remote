@@ -42,9 +42,18 @@ function normalizeTargetPath(rawPathname: string): string | null {
 
   for (const prefix of ['/missions/', '/runs/', '/incidents/']) {
     if (normalized.startsWith(prefix)) {
-      const id = normalized.slice(prefix.length);
-      if (id && !id.includes('/') && !id.includes('.') && !/\s/.test(id)) {
-        return `${prefix}${encodeURIComponent(decodeURIComponent(id))}`;
+      const rawId = normalized.slice(prefix.length);
+      if (!rawId) {
+        return null;
+      }
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(rawId);
+      } catch {
+        return null;
+      }
+      if (decoded && !decoded.includes('/') && !decoded.includes('.') && !/\s/.test(decoded)) {
+        return `${prefix}${encodeURIComponent(decoded)}`;
       }
       return null;
     }
