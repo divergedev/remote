@@ -16,6 +16,7 @@ import {
 } from '../api/queries';
 import { SlideToConfirm } from '@divergedev/remote-core';
 import { useTheme } from '@divergedev/remote-core';
+import { ComplianceProofCard } from '../components/ComplianceProofCard';
 import { WorkOrderForm } from '../components/WorkOrderForm';
 
 function oauthStatusMeta(raw: string): { status: string; label: string; tone: 'ok' | 'warn' | 'err' } {
@@ -238,6 +239,8 @@ export default function OpsScreen() {
         {!canVerifyAudit && auditHint ? <Text style={[styles.meta, { color: theme.textMuted }]}>{auditHint}</Text> : null}
         {auditResult ? <Text style={{ color: theme.text, fontSize: 13 }}>{auditResult}</Text> : null}
       </View>
+
+      <ComplianceProofCard />
 
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <Text style={[styles.sectionTitle, { color: theme.text }]}>Explain Authorization</Text>

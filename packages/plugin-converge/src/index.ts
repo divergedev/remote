@@ -4,6 +4,7 @@ export * from './notifications/routing';
 export * from './notifications/use-push-notifications';
 export * from './utils/diagnostic-brief';
 export * from './components/ArchiveMatrix';
+export * from './components/ComplianceProofCard';
 export * from './components/DiffViewer';
 export * from './components/EscalateRunDialog';
 export * from './components/SaveRuleDialog';
