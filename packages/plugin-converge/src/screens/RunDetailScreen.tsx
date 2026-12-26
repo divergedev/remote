@@ -32,6 +32,8 @@ import {
 import { ArchiveMatrix } from '../components/ArchiveMatrix';
 import { DiffViewer } from '../components/DiffViewer';
 import { EscalateRunDialog } from '../components/EscalateRunDialog';
+import { ExplainAutoMergeCard } from '../components/ExplainAutoMergeCard';
+import { QuickSteerChips } from '../components/QuickSteerChips';
 import { SaveRuleDialog } from '../components/SaveRuleDialog';
 import { SessionErrorBanner } from '@divergedev/remote-core';
 import { SlideToConfirm } from '@divergedev/remote-core';
@@ -272,6 +274,20 @@ export default function RunWorkbenchScreen() {
         {!canProposeRule && ruleHint ? <Text style={[styles.meta, { color: theme.textMuted }]}>{ruleHint}</Text> : null}
         {!canSteer && steerHint ? <Text style={[styles.meta, { color: theme.textMuted }]}>{steerHint}</Text> : null}
 
+        <QuickSteerChips
+          canSteer={canSteer}
+          busy={steerTask.isPending}
+          disabledHint={steerHint}
+          onSteer={async (instructions) => {
+            await steerTask.mutateAsync({
+              missionId: summary?.missionId ?? '',
+              workflowId,
+              expectedHeadSha: detail?.snapshot?.headSha || summary?.headSha || '',
+              instructions,
+            });
+          }}
+        />
+
         <SlideToConfirm
           label="Approve & Merge"
           confirmLabel="Merge"
@@ -416,6 +432,7 @@ export default function RunWorkbenchScreen() {
           <Text style={[styles.sectionTitle, { color: theme.text }]}>
             Auto-Merge Safety Fence Matrix ({fenceRows.length} gates)
           </Text>
+          <ExplainAutoMergeCard gates={fenceRows} runState={summary?.state} />
           {fenceRows.map((gate) => (
             <View
               key={gate.name}
