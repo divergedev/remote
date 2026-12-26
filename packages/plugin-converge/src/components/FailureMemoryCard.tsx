@@ -53,7 +53,7 @@ export function FailureMemoryCard() {
         <View style={styles.filterRow}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Filter failure memories: All"
+            accessibilityLabel="Filter failure memories: All Memories"
             accessibilityState={{ selected: !candidatesOnly }}
             onPress={() => setCandidatesOnly(false)}
             style={[
