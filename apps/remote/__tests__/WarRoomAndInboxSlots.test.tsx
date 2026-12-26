@@ -39,6 +39,7 @@ jest.mock('@divergedev/remote-plugin-converge/api/queries', () => {
     useControlFlags: jest.fn(),
     useRuns: jest.fn(),
     useActionInbox: jest.fn(),
+    useEconomicsRollup: jest.fn(() => ({ data: undefined, isLoading: false, isError: false, error: null, refetch: jest.fn() })),
     useSetControlFlags: jest.fn(),
     useResetCanaryCircuit: jest.fn(),
   };
