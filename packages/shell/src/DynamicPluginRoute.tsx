@@ -2,7 +2,7 @@ import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { PluginRouteHost } from '@divergedev/remote-core';
 
-export default function DynamicPluginRoute() {
+export function DynamicPluginRoute() {
   const { pluginId, path } = useLocalSearchParams<{
     pluginId?: string | string[];
     path?: string | string[];
@@ -11,3 +11,5 @@ export default function DynamicPluginRoute() {
   const normPath = Array.isArray(path) ? path.join('/') : path ?? '';
   return <PluginRouteHost pluginId={normPluginId} path={normPath} />;
 }
+
+export default DynamicPluginRoute;

@@ -269,21 +269,21 @@ describe('WarRoomScreen', () => {
     expect(screen.queryByText('env-healthy')).toBeNull();
     expect(screen.getByText('Budget warning: team-alpha')).toBeTruthy();
 
-    // Single press without reason does NOT mutate
+    // Single press or missing reason does NOT mutate
     const freezeBtn = screen.getByLabelText('Freeze: Freeze Factory');
-    await fireEvent.press(freezeBtn);
+    await fireEvent(freezeBtn, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
     expect(mockSetFlagsMutate).not.toHaveBeenCalled();
 
     const resetBtn = screen.getByLabelText('Reset: Reset Canary Circuit');
-    await fireEvent.press(resetBtn);
+    await fireEvent(resetBtn, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
     expect(mockResetCanaryMutate).not.toHaveBeenCalled();
 
-    // Providing audit reason enables confirmation
+    // Providing audit reason enables confirmation via explicit activate action
     await fireEvent.changeText(
       screen.getByLabelText('Reason for factory freeze / resume'),
       'mitigating inc-101',
     );
-    await fireEvent.press(freezeBtn);
+    await fireEvent(freezeBtn, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
     expect(mockSetFlagsMutate).toHaveBeenCalledWith({
       paused: true,
       autoMergePaused: true,
@@ -294,7 +294,7 @@ describe('WarRoomScreen', () => {
       screen.getByLabelText('Reason for resetting canary circuit'),
       'verified recovery',
     );
-    await fireEvent.press(resetBtn);
+    await fireEvent(resetBtn, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
     expect(mockResetCanaryMutate).toHaveBeenCalledWith('verified recovery');
   });
 

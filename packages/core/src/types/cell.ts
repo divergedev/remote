@@ -24,6 +24,9 @@ export interface RemoteCellPeer {
 
 export interface CellConfig {
   id: string;
+  cellId?: string;
+  orgId?: string;
+  environmentTier?: 'prod' | 'staging' | 'dev';
   plane?: string;
   apiBaseUrl: string;
   webBaseUrl: string;

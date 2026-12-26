@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useMemo, type ReactNode } from 'react';
+import React, { Component, createContext, useContext, useMemo, type ErrorInfo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/tokens';
 import { createPluginRegistry, type PluginRegistry } from './registry';
@@ -39,6 +39,44 @@ export function usePluginRegistry(): PluginRegistry {
   return ctx.registry;
 }
 
+interface SlotErrorBoundaryProps {
+  slotId: PluginSlotId;
+  entryId: string;
+  children: ReactNode;
+}
+
+interface SlotErrorBoundaryState {
+  hasError: boolean;
+}
+
+class SlotErrorBoundary extends Component<SlotErrorBoundaryProps, SlotErrorBoundaryState> {
+  state: SlotErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): SlotErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo): void {
+    // Isolated plugin slot failure; keep host screen interactive.
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <View
+          accessibilityRole="alert"
+          style={styles.slotFallback}
+        >
+          <Text style={styles.slotFallbackText}>
+            Section unavailable ({this.props.entryId}).
+          </Text>
+        </View>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function PluginSlots({
   slot,
   context = {},
@@ -55,7 +93,11 @@ export function PluginSlots({
     <>
       {entries.map((entry) => {
         const Comp = entry.component;
-        return <Comp key={entry.id} context={context} />;
+        return (
+          <SlotErrorBoundary key={entry.id} slotId={slot} entryId={entry.id}>
+            <Comp context={context} />
+          </SlotErrorBoundary>
+        );
       })}
     </>
   );
@@ -96,5 +138,16 @@ const styles = StyleSheet.create({
   fallbackText: {
     fontSize: 14,
     textAlign: 'center',
+  },
+  slotFallback: {
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  slotFallbackText: {
+    fontSize: 12,
+    color: '#6b7280',
   },
 });

@@ -29,7 +29,9 @@ export interface TokenManagerOptions {
 
 /**
  * Coordinates OAuth access/refresh tokens with a strict single-flight mutex per cellUrl.
- * Prevents concurrent 401/expiry bursts from double-spending rotating refresh tokens.
+ * Prevents concurrent 401/expiry bursts from double-spending rotating refresh tokens,
+ * and uses a per-cell generation counter so stale refreshes cannot overwrite or expire
+ * newer step-up credentials.
  */
 export class TokenManager {
   private readonly store: TokenStore;
@@ -37,6 +39,7 @@ export class TokenManager {
   private readonly onSessionExpired?: (cellKey: string) => void;
   private readonly now: () => number;
   private readonly inFlightRefresh = new Map<string, Promise<TokenSet>>();
+  private readonly generation = new Map<string, number>();
 
   constructor(opts: TokenManagerOptions) {
     this.store = opts.store;
@@ -45,11 +48,20 @@ export class TokenManager {
     this.now = opts.now ?? (() => Date.now());
   }
 
+  private bumpGeneration(cellKey: string): number {
+    const next = (this.generation.get(cellKey) ?? 0) + 1;
+    this.generation.set(cellKey, next);
+    return next;
+  }
+
   async saveTokens(cellKey: string, tokens: TokenSet): Promise<void> {
+    this.bumpGeneration(cellKey);
+    this.inFlightRefresh.delete(cellKey);
     await this.store.set(cellKey, tokens);
   }
 
   async clearTokens(cellKey: string): Promise<void> {
+    this.bumpGeneration(cellKey);
     this.inFlightRefresh.delete(cellKey);
     await this.store.delete(cellKey);
   }
@@ -80,13 +92,24 @@ export class TokenManager {
       throw new SessionExpiredError(cellKey);
     }
 
-    const promise = (async () => {
+    const genAtStart = this.generation.get(cellKey) ?? 0;
+    let promise: Promise<TokenSet> | undefined;
+    promise = (async () => {
       try {
         const next = await this.refreshFn(cell, stored.refreshToken as string);
-        await this.store.set(cellKey, next);
-        return next;
+        if ((this.generation.get(cellKey) ?? 0) === genAtStart) {
+          await this.store.set(cellKey, next);
+          return next;
+        }
+        const newer = await this.store.get(cellKey);
+        if (newer) {
+          return newer;
+        }
+        throw new SessionExpiredError(cellKey, 'SESSION_EXPIRED: Session was cleared during refresh.');
       } catch (err) {
-        await this.expire(cellKey);
+        if ((this.generation.get(cellKey) ?? 0) === genAtStart) {
+          await this.expire(cellKey);
+        }
         if (err instanceof SessionExpiredError) {
           throw err;
         }
@@ -95,7 +118,9 @@ export class TokenManager {
           err instanceof Error ? err.message : 'SESSION_EXPIRED: Failed to refresh session.',
         );
       } finally {
-        this.inFlightRefresh.delete(cellKey);
+        if (promise && this.inFlightRefresh.get(cellKey) === promise) {
+          this.inFlightRefresh.delete(cellKey);
+        }
       }
     })();
 

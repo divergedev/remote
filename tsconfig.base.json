@@ -2,13 +2,16 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
+    "allowImportingTsExtensions": true,
     "paths": {
       "@divergedev/remote-core": ["./packages/core/src/index.ts"],
       "@divergedev/remote-core/*": ["./packages/core/src/*"],
       "@divergedev/remote-plugin-converge": ["./packages/plugin-converge/src/index.ts"],
       "@divergedev/remote-plugin-converge/*": ["./packages/plugin-converge/src/*"],
       "@divergedev/remote-plugin-diverge": ["./packages/plugin-diverge/src/index.ts"],
-      "@divergedev/remote-plugin-diverge/*": ["./packages/plugin-diverge/src/*"]
+      "@divergedev/remote-plugin-diverge/*": ["./packages/plugin-diverge/src/*"],
+      "@divergedev/remote-shell": ["./packages/shell/src/index.ts"],
+      "@divergedev/remote-shell/*": ["./packages/shell/src/*"]
     }
   }
 }

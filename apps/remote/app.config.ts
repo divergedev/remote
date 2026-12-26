@@ -60,7 +60,9 @@ export function buildExpoConfig(
   ]);
   const iosApsEnvironment = readIosApsEnvironment(env);
 
-  const associatedDomains = associatedDomain ? [`applinks:${associatedDomain}`] : undefined;
+  const associatedDomains = associatedDomain
+    ? [`applinks:${associatedDomain}`, `webcredentials:${associatedDomain}`]
+    : undefined;
   const intentFilters = associatedDomain
     ? [
         {

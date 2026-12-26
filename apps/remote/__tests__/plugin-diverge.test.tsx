@@ -646,7 +646,9 @@ describe('DivergeHubScreen & cross-plane run slot', () => {
     expect(screen.getByText('DIVERGE SANDBOXES & PREVIEWS')).toBeTruthy();
 
     // SlideToConfirm guards DeleteEnvironment
-    await fireEvent.press(screen.getByLabelText('Delete: delete env-mr-42'));
+    await fireEvent(screen.getByLabelText('Delete: delete env-mr-42'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'activate' },
+    });
     expect(deleteEnvAsync).toHaveBeenCalledWith({ namespace: 'team-alpha', name: 'env-mr-42' });
 
     await fireEvent.press(screen.getByLabelText('Inspect env-mr-42'));

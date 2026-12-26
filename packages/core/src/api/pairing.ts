@@ -28,7 +28,7 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const NUMERIC_OR_HEX_HOST_RE = /^(?:0x[0-9a-f]+|\d+)$/i;
 const IDENTIFIER_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/;
+const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/;
 
 const SENSITIVE_KEY_RE =
   /(secret|token|password|passwd|credential|cookie|session|authorization|apikey|api_key|bearer|privatekey|private_key|clientsecret|client_secret|jwt|passphrase|verifier|pkce|authcode|auth_code|signature|nonce|access_key|accesskey|refresh_key|refreshkey)/i;

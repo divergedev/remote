@@ -81,6 +81,7 @@ export function useCallerIdentity() {
   const prefix = useCellQueryKeyPrefix();
   const setPrincipalId = useSessionStore((s) => s.setPrincipalId);
   const setLastError = useSessionStore((s) => s.setLastError);
+  const clearErrorForKey = useSessionStore((s) => s.clearErrorForKey);
 
   return useQuery({
     queryKey: ['identity', ...prefix],
@@ -95,9 +96,7 @@ export function useCallerIdentity() {
         const curConvergeUrl = cur.getActiveCellForPlane('converge')?.apiBaseUrl ?? null;
         if (curConvergeUrl === expectedCellUrl && cur.sessionEpoch === expectedEpoch) {
           setPrincipalId(res.identity?.id ?? null, expectedCellUrl, expectedEpoch);
-          if (!cur.lastError || (cur.lastError.plane ?? 'converge') === 'converge') {
-            setLastError(null);
-          }
+          clearErrorForKey(curConvergeUrl ?? 'converge');
         }
         return res.identity ?? null;
       } catch (err) {

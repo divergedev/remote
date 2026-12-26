@@ -37,7 +37,11 @@ function matchPattern(pattern: string, path: string): Record<string, string> | n
       if (!key || !actual) {
         return null;
       }
-      params[key] = decodeURIComponent(actual);
+      try {
+        params[key] = decodeURIComponent(actual);
+      } catch {
+        return null;
+      }
       continue;
     }
     if (seg !== actual) {

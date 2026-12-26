@@ -187,4 +187,85 @@ describe('useSessionStore.setPrincipalId stale-session guard', () => {
     expect(qc.getQueryData(['diverge', 'envs', divergeCell.apiBaseUrl])).toBeUndefined();
     expect(qc.getQueryData(['converge', 'inbox'])).toEqual([{ id: 'keep-me' }]);
   });
+
+  it('pins getActiveCellForPlane strictly to activeRegion', () => {
+    const qc = new QueryClient();
+    const divergeEu: CellConfig = {
+      ...CELL_B,
+      id: 'https://diverge-eu.example.com',
+      plane: 'diverge',
+      apiBaseUrl: 'https://diverge-eu.example.com',
+      cellRegion: 'eu',
+      displayName: 'Diverge EU',
+    };
+    useSessionStore.getState().addOrUpdateCells([CELL_A, CELL_B, divergeEu], qc, CELL_A.apiBaseUrl);
+    // Active is US (CELL_A), so Diverge EU must NOT be returned for plane 'diverge'.
+    expect(useSessionStore.getState().getActiveCellForPlane('diverge')).toBeNull();
+
+    // Switching to EU (CELL_B) resolves Diverge EU.
+    useSessionStore.getState().switchCell(CELL_B.apiBaseUrl, qc);
+    expect(useSessionStore.getState().getActiveCellForPlane('diverge')?.apiBaseUrl).toBe(
+      divergeEu.apiBaseUrl,
+    );
+  });
+
+  it('stores per-key errors without clobbering Converge PASSKEY_REQUIRED and supports clearErrorForKey', () => {
+    const passkeyErr = {
+      kind: 'PASSKEY_REQUIRED' as const,
+      code: 'PASSKEY_REQUIRED',
+      message: 'Need passkey',
+      cellUrl: CELL_A.apiBaseUrl,
+      plane: 'converge',
+      retryable: false,
+      requiresStepUp: true,
+      requiresPasskey: true,
+    };
+    const moduleErr = {
+      kind: 'INTERNAL' as const,
+      code: 'INTERNAL',
+      message: 'Module failed',
+      cellUrl: 'https://module.example.com',
+      plane: 'module',
+      retryable: false,
+      requiresStepUp: false,
+      requiresPasskey: false,
+    };
+    useSessionStore.getState().setLastError(passkeyErr);
+    useSessionStore.getState().setLastError(moduleErr);
+
+    expect(useSessionStore.getState().getErrorForKey(CELL_A.apiBaseUrl)).toEqual(passkeyErr);
+    expect(useSessionStore.getState().getErrorForKey('https://module.example.com')).toEqual(moduleErr);
+
+    useSessionStore.getState().clearErrorForKey('https://module.example.com');
+    expect(useSessionStore.getState().getErrorForKey('https://module.example.com')).toBeNull();
+    expect(useSessionStore.getState().getErrorForKey(CELL_A.apiBaseUrl)).toEqual(passkeyErr);
+    expect(useSessionStore.getState().lastError).toEqual(passkeyErr);
+  });
+
+  it('cancels queries before clearing cache on switchCell, removeCell, and signOut, and clears tokens on signOut', () => {
+    const qc = new QueryClient();
+    const order: string[] = [];
+    jest.spyOn(qc, 'cancelQueries').mockImplementation(async () => {
+      order.push('cancel');
+    });
+    jest.spyOn(qc, 'clear').mockImplementation(() => {
+      order.push('clear');
+    });
+
+    useSessionStore.getState().addOrUpdateCells([CELL_A, CELL_B], qc, CELL_A.apiBaseUrl);
+    order.length = 0;
+
+    useSessionStore.getState().switchCell(CELL_B.apiBaseUrl, qc);
+    expect(order).toEqual(['cancel', 'clear']);
+
+    order.length = 0;
+    const clearTokens = jest.fn(async () => {});
+    useSessionStore.getState().signOut(qc, clearTokens);
+    expect(order).toEqual(['cancel', 'clear']);
+    expect(clearTokens).toHaveBeenCalledWith([CELL_A, CELL_B]);
+
+    order.length = 0;
+    useSessionStore.getState().removeCell(CELL_B.apiBaseUrl, qc);
+    expect(order).toEqual(['cancel', 'clear']);
+  });
 });

@@ -25,7 +25,14 @@ export interface ParsedConvergeError {
   requiresPasskey: boolean;
 }
 
+export interface ConfirmationUrlOptions {
+  allowedOrigin?: string;
+  plane?: string;
+  allowInsecureLoopback?: boolean;
+}
+
 const CONFIRM_URL_RE = /\(confirm at:\s*([^)]+)\)/i;
+const LOOPBACK_CONFIRM_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 export function isSafeHttpUrl(raw: string): boolean {
   try {
@@ -36,16 +43,63 @@ export function isSafeHttpUrl(raw: string): boolean {
   }
 }
 
-export function extractConfirmationUrl(rawMessage: string): string | undefined {
+export function isTrustedConfirmationUrl(
+  raw: string,
+  opts?: ConfirmationUrlOptions,
+): boolean {
+  if (opts?.plane?.trim().toLowerCase() === 'module') {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.username || parsed.password) {
+    return false;
+  }
+  const protocol = parsed.protocol.toLowerCase();
+  if (protocol === 'http:') {
+    if (!opts?.allowInsecureLoopback || !LOOPBACK_CONFIRM_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return false;
+    }
+  } else if (protocol !== 'https:') {
+    return false;
+  }
+  if (opts?.allowedOrigin !== undefined) {
+    let expectedOrigin: string;
+    try {
+      expectedOrigin = new URL(opts.allowedOrigin).origin;
+    } catch {
+      return false;
+    }
+    if (parsed.origin !== expectedOrigin) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function extractConfirmationUrl(
+  rawMessage: string,
+  opts?: ConfirmationUrlOptions,
+): string | undefined {
+  if (opts?.plane?.trim().toLowerCase() === 'module') {
+    return undefined;
+  }
   const match = CONFIRM_URL_RE.exec(rawMessage);
   const candidate = match?.[1]?.trim();
-  if (!candidate || !isSafeHttpUrl(candidate)) {
+  if (!candidate || !isTrustedConfirmationUrl(candidate, opts)) {
     return undefined;
   }
   return candidate;
 }
 
-export function parseConvergeError(err: unknown): ParsedConvergeError {
+export function parseConvergeError(
+  err: unknown,
+  opts?: ConfirmationUrlOptions,
+): ParsedConvergeError {
   if (err instanceof ClientDlpBlockedError) {
     return {
       kind: 'DLP_BLOCKED',
@@ -67,7 +121,7 @@ export function parseConvergeError(err: unknown): ParsedConvergeError {
   const upper = rawMessage.toUpperCase();
   const connectCode = err instanceof ConnectError ? err.code : undefined;
   const codeLabel = connectCode !== undefined ? (Code[connectCode] ?? String(connectCode)) : 'UNKNOWN';
-  const confirmationUrl = extractConfirmationUrl(rawMessage);
+  const confirmationUrl = extractConfirmationUrl(rawMessage, opts);
 
   // Client or server DLP/PHI boundary rejection (never echo raw user text).
   if (

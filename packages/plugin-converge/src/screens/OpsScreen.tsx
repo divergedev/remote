@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { openAuthUrl } from '@divergedev/remote-core';
+import {
+  openAuthUrl,
+  PluginSlots,
+  SlideToConfirm,
+  useTheme,
+} from '@divergedev/remote-core';
 import {
   formatTimestamp,
   useCallerIdentity,
@@ -14,8 +19,6 @@ import {
   useStartOAuthConnect,
   useVerifyAuditChain,
 } from '../api/queries';
-import { SlideToConfirm } from '@divergedev/remote-core';
-import { useTheme } from '@divergedev/remote-core';
 import { WorkOrderForm } from '../components/WorkOrderForm';
 
 function oauthStatusMeta(raw: string): { status: string; label: string; tone: 'ok' | 'warn' | 'err' } {
@@ -321,6 +324,8 @@ export default function OpsScreen() {
       </View>
 
       <WorkOrderForm />
+
+      <PluginSlots slot="ops.sections" />
 
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <View style={styles.headerRow}>

@@ -108,4 +108,63 @@ describe('TokenManager single-flight refresh mutex', () => {
     expect(refreshCalls).toBe(1);
     expect(tokens).toEqual(['rotated-access', 'rotated-access', 'rotated-access']);
   });
+
+  it('prevents a stale refresh resolution or rejection from clobbering newer step-up tokens', async () => {
+    const store = new MemoryTokenStore();
+    await store.set(cell.apiBaseUrl, {
+      accessToken: 'old-access',
+      refreshToken: 'rt-old',
+      expiresAtMs: 0,
+    });
+
+    let resolveRefresh!: (t: TokenSet) => void;
+    let rejectRefresh!: (err: Error) => void;
+    let mode: 'resolve' | 'reject' = 'resolve';
+    const expiredCells: string[] = [];
+
+    const manager = new TokenManager({
+      store,
+      now: () => 1_000_000,
+      onSessionExpired: (k) => expiredCells.push(k),
+      refreshFn: () =>
+        new Promise<TokenSet>((resolve, reject) => {
+          if (mode === 'resolve') {
+            resolveRefresh = resolve;
+          } else {
+            rejectRefresh = reject;
+          }
+        }),
+    });
+
+    // Case 1: stale resolve after saveTokens
+    const p1 = manager.getValidAccessToken(cell);
+    await new Promise<void>((r) => setImmediate(r));
+    await manager.saveTokens(cell.apiBaseUrl, {
+      accessToken: 'stepup-access-1',
+      refreshToken: 'rt-stepup-1',
+      expiresAtMs: 10_000_000,
+    });
+    resolveRefresh({
+      accessToken: 'stale-access-from-old-refresh',
+      refreshToken: 'rt-stale',
+      expiresAtMs: 2_000_000,
+    });
+    const r1 = await p1;
+    expect(r1).toBe('stepup-access-1');
+    expect((await store.get(cell.apiBaseUrl))?.accessToken).toBe('stepup-access-1');
+
+    // Case 2: stale reject after saveTokens
+    mode = 'reject';
+    const p2 = manager.getValidAccessToken(cell, true);
+    await new Promise<void>((r) => setImmediate(r));
+    await manager.saveTokens(cell.apiBaseUrl, {
+      accessToken: 'stepup-access-2',
+      refreshToken: 'rt-stepup-2',
+      expiresAtMs: 10_000_000,
+    });
+    rejectRefresh(new Error('invalid_grant'));
+    await expect(p2).rejects.toBeInstanceOf(SessionExpiredError);
+    expect(expiredCells).toEqual([]);
+    expect((await store.get(cell.apiBaseUrl))?.accessToken).toBe('stepup-access-2');
+  });
 });

@@ -1,7 +1,13 @@
 import type { CellConfig } from '../types/cell';
+import { checkTextForSensitiveData } from '../utils/dlp-guard.ts';
 
 export type DeepLinkResult =
-  | { ok: true; cell: CellConfig; targetPath: string }
+  | {
+      ok: true;
+      cell: CellConfig;
+      targetPath: string;
+      params?: Record<string, string>;
+    }
   | { ok: false; error: string };
 
 const EXACT_ROUTES: Record<string, string> = {
@@ -12,6 +18,21 @@ const EXACT_ROUTES: Record<string, string> = {
   '/ops': '/(tabs)/ops',
   '/pair': '/pair',
 };
+
+const PLUGIN_SEGMENT_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const MAX_QUERY_KEYS = 8;
+const MAX_QUERY_VAL_LEN = 128;
+const BIDI_AND_CONTROL_RE =
+  /[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g;
+const FORBIDDEN_QUERY_KEYS = new Set([
+  'pluginId',
+  'path',
+  'screen',
+  'params',
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
 
 function normalizeTargetPath(rawPathname: string): string | null {
   if (!rawPathname || !rawPathname.startsWith('/')) {
@@ -40,6 +61,20 @@ function normalizeTargetPath(rawPathname: string): string | null {
     return EXACT_ROUTES[normalized];
   }
 
+  if (normalized.startsWith('/p/')) {
+    const rest = normalized.slice(3);
+    const segments = rest.split('/');
+    if (segments.length < 2) {
+      return null;
+    }
+    for (const seg of segments) {
+      if (!seg || seg.includes('.') || !PLUGIN_SEGMENT_RE.test(seg)) {
+        return null;
+      }
+    }
+    return `/p/${segments.join('/')}`;
+  }
+
   for (const prefix of ['/missions/', '/runs/', '/incidents/']) {
     if (normalized.startsWith(prefix)) {
       const rawId = normalized.slice(prefix.length);
@@ -62,6 +97,53 @@ function normalizeTargetPath(rawPathname: string): string | null {
   return null;
 }
 
+function sanitizeQueryParams(
+  searchParams: URLSearchParams,
+): { ok: true; params?: Record<string, string> } | { ok: false; error: string } {
+  const entries = Array.from(searchParams.entries());
+  if (entries.length === 0) {
+    return { ok: true };
+  }
+  if (entries.length > MAX_QUERY_KEYS) {
+    return { ok: false, error: `Deep link exceeds maximum of ${MAX_QUERY_KEYS} query parameters.` };
+  }
+  const clean: Record<string, string> = Object.create(null);
+  let keyCount = 0;
+  for (const [rawKey, rawValue] of entries) {
+    const key = rawKey.trim();
+    if (
+      !key ||
+      FORBIDDEN_QUERY_KEYS.has(key) ||
+      /^__internal/i.test(key) ||
+      !PLUGIN_SEGMENT_RE.test(key.toLowerCase())
+    ) {
+      return { ok: false, error: `Deep link query parameter "${key}" is forbidden.` };
+    }
+    const stripped = rawValue.replace(BIDI_AND_CONTROL_RE, '').trim();
+    if (stripped.length > MAX_QUERY_VAL_LEN) {
+      return {
+        ok: false,
+        error: `Deep link query parameter "${key}" exceeds ${MAX_QUERY_VAL_LEN} characters.`,
+      };
+    }
+    const violations = checkTextForSensitiveData(stripped);
+    if (violations.length > 0) {
+      return {
+        ok: false,
+        error: `Deep link query parameter "${key}" blocked by sensitive data policy.`,
+      };
+    }
+    if (!(key in clean)) {
+      keyCount += 1;
+      if (keyCount > MAX_QUERY_KEYS) {
+        return { ok: false, error: `Deep link exceeds maximum of ${MAX_QUERY_KEYS} query parameters.` };
+      }
+    }
+    clean[key] = stripped;
+  }
+  return { ok: true, params: clean };
+}
+
 function originHost(urlOrHost: string): string {
   try {
     return new URL(urlOrHost).host.toLowerCase();
@@ -72,8 +154,9 @@ function originHost(urlOrHost: string): string {
 
 /**
  * Origin-first deep-link resolution:
- * 1. Match the link's host/origin against paired cells BEFORE looking at the target ID.
+ * 1. Match the link's host/origin against paired non-module cells BEFORE looking at the target ID.
  * 2. Validate that the path is strictly allowlisted (no traversal, no multi-segment injection).
+ * 3. Sanitize and bound query parameters (null-prototype, <= 8 keys, DLP-checked).
  */
 export function resolveOriginFirstDeepLink(rawUrl: string, pairedCells: CellConfig[]): DeepLinkResult {
   const trimmed = rawUrl.trim();
@@ -114,7 +197,10 @@ export function resolveOriginFirstDeepLink(rawUrl: string, pairedCells: CellConf
   }
 
   const linkHost = parsed.host.toLowerCase();
-  const matchedCell = pairedCells.find(
+  const eligibleCells = pairedCells.filter(
+    (c) => (c.plane ?? 'converge').trim().toLowerCase() !== 'module',
+  );
+  const matchedCell = eligibleCells.find(
     (c) =>
       c.universalLinkHost.toLowerCase() === linkHost ||
       originHost(c.webBaseUrl) === linkHost ||
@@ -127,6 +213,20 @@ export function resolveOriginFirstDeepLink(rawUrl: string, pairedCells: CellConf
   const targetPath = normalizeTargetPath(parsed.pathname);
   if (!targetPath) {
     return { ok: false, error: `Unsupported deep link path "${parsed.pathname}".` };
+  }
+
+  const sanitized = sanitizeQueryParams(parsed.searchParams);
+  if (!sanitized.ok) {
+    return sanitized;
+  }
+
+  if (sanitized.params) {
+    return {
+      ok: true,
+      cell: matchedCell,
+      targetPath,
+      params: sanitized.params,
+    };
   }
 
   return {
