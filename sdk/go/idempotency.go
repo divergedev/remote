@@ -6,12 +6,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 )
+
+func buildIdempotencyKey(sub, actionID, key string) string {
+	return fmt.Sprintf("%d:%s|%d:%s|%d:%s", len(sub), sub, len(actionID), actionID, len(key), key)
+}
 
 // IdempotencyEntry stores a terminal 2xx ActionResponse and its payload hash.
 type IdempotencyEntry struct {
@@ -168,7 +173,7 @@ func CheckIdempotent(
 			Message: "idempotencyKey is required.",
 		}
 	}
-	idemKey := caller.Sub + "\x00" + req.ActionID + "\x00" + cleanKey
+	idemKey := buildIdempotencyKey(caller.Sub, req.ActionID, cleanKey)
 	pHash := ActionPayloadHash(req)
 	existing, hit, err := store.Get(ctx, idemKey)
 	if err != nil {
@@ -213,7 +218,7 @@ func RunIdempotent(
 			Message: "idempotencyKey is required.",
 		}
 	}
-	idemKey := caller.Sub + "\x00" + req.ActionID + "\x00" + cleanKey
+	idemKey := buildIdempotencyKey(caller.Sub, req.ActionID, cleanKey)
 	pHash := ActionPayloadHash(req)
 
 	existing, found, err := store.Get(ctx, idemKey)

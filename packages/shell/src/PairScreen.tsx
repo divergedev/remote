@@ -105,6 +105,7 @@ export function PairScreen() {
   const addOrUpdateCells = useSessionStore((s) => s.addOrUpdateCells);
   const switchCell = useSessionStore((s) => s.switchCell);
   const removeCell = useSessionStore((s) => s.removeCell);
+  const demoMode = useSessionStore((s) => s.demoMode);
   const enterDemoMode = useSessionStore((s) => s.enterDemoMode);
 
   const [input, setInput] = useState('');
@@ -451,10 +452,12 @@ export function PairScreen() {
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Try Offline Demo"
+        accessibilityLabel={demoMode ? 'Return to Offline Demo' : 'Try Offline Demo'}
         disabled={busy}
         onPress={() => {
-          enterDemoMode(qc);
+          if (!demoMode) {
+            enterDemoMode(qc);
+          }
           router.replace('/p/ext/demo-spend/overview' as never);
         }}
         style={[
@@ -463,9 +466,14 @@ export function PairScreen() {
         ]}
       >
         <Text style={{ color: theme.text, fontSize: 13, fontWeight: '700' }}>
-          Try Offline Demo
+          {demoMode ? 'Return to Offline Demo' : 'Try Offline Demo'}
         </Text>
       </Pressable>
+      {!demoMode && pairedCells.length > 0 ? (
+        <Text style={{ color: theme.textMuted, fontSize: 12, textAlign: 'center' }}>
+          Your paired cells are preserved when you exit Demo Mode.
+        </Text>
+      ) : null}
 
       {pendingTrust ? (
         <View

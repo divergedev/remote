@@ -43,4 +43,13 @@ test('scrubs ?code= on HTTP callback fallback with 400 and strict headers', () =
   assert.equal(res.headers['Cache-Control'], 'no-store');
   assert.equal(res.headers['Referrer-Policy'], 'no-referrer');
   assert.ok(res.headers['Content-Security-Policy'].includes("default-src 'none'"));
+
+  const resSlash = handleModeACallbackRequest(
+    { url: `https://callback.divergedev.io/auth/mobile/callback/?code=${secretCode}` },
+    aasa,
+    assetlinks,
+  );
+  assert.equal(resSlash.status, 400);
+  assert.equal(resSlash.logPath.includes(secretCode), false);
+  assert.equal(resSlash.body.includes(secretCode), false);
 });

@@ -14,7 +14,7 @@ export function scaffoldModule({ dir, lang = 'go', id = 'my-module', region = 'u
   if (lang === 'go') {
     fs.writeFileSync(
       path.join(absDir, 'go.mod'),
-      `module example.com/${id}\n\ngo 1.24\n\nrequire github.com/divergedev/remote/sdk/go v0.1.0\n`,
+      `module example.com/${id}\n\ngo 1.24\n\nrequire github.com/divergedev/remote/sdk/go v0.1.0\n\n// Before the SDK tag is published, add a local replace directive:\n// replace github.com/divergedev/remote/sdk/go => /path/to/remote/sdk/go\n`,
     );
     fs.writeFileSync(
       path.join(absDir, 'main.go'),
@@ -59,6 +59,11 @@ func main() {
 \t\tOnAction: func(ctx context.Context, caller rm.Caller, req rm.ActionRequest) (rm.ActionResponse, error) {
 \t\t\tif st, eb := app.RequireStepUp(caller, 15, req.ActionID == "freeze"); eb != nil {
 \t\t\t\treturn rm.ActionResponse{}, &rm.HTTPError{Status: st, Body: *eb}
+\t\t\t}
+\t\t\tif cached, found, st, eb := app.CheckIdempotent(ctx, caller, req); eb != nil {
+\t\t\t\treturn rm.ActionResponse{}, &rm.HTTPError{Status: st, Body: *eb}
+\t\t\t} else if found {
+\t\t\t\treturn cached, nil
 \t\t\t}
 \t\t\tif st, eb := app.VerifyViewAndConfirm(caller, "active:v1", req); eb != nil {
 \t\t\t\treturn rm.ActionResponse{}, &rm.HTTPError{Status: st, Body: *eb}
@@ -123,7 +128,7 @@ func envOr(k, fallback string) string {
   } else if (lang === 'python') {
     fs.writeFileSync(
       path.join(absDir, 'pyproject.toml'),
-      `[project]\nname = "${id}"\nversion = "0.1.0"\nrequires-python = ">=3.11"\ndependencies = ["remote-module-sdk>=0.1.0", "uvicorn>=0.30"]\n`,
+      `[project]\nname = "${id}"\nversion = "0.1.0"\nrequires-python = ">=3.11"\ndependencies = ["remote-module-sdk>=0.1.0", "uvicorn>=0.30"]\n\n[tool.uv]\npackage = false\n`,
     );
     fs.writeFileSync(
       path.join(absDir, 'app.py'),
@@ -184,6 +189,9 @@ async def screen(req: ScreenRequest, caller: Caller = Depends(sdk.auth)):
 @app.post("/v1alpha1/action")
 async def action(req: ActionRequest, caller: Caller = Depends(sdk.auth)):
     sdk.require_step_up(caller, max_age_minutes=15, require_passkey=req.actionId == "freeze")
+    replay = await sdk.check_idempotent(req, caller)
+    if replay is not None:
+        return replay
     sdk.verify_view_and_confirm(req, caller, state_digest="active:v1")
     if not req.reason.strip():
         raise ValidationError({"reason": "Required."})
@@ -194,7 +202,7 @@ async def action(req: ActionRequest, caller: Caller = Depends(sdk.auth)):
     );
     fs.writeFileSync(
       path.join(absDir, 'Dockerfile'),
-      `FROM python:3.12-slim\nWORKDIR /app\nCOPY . .\nRUN pip install --no-cache-dir .\nUSER 65532\nEXPOSE 8080\nCMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8080"]\n`,
+      `FROM python:3.12-slim\nWORKDIR /app\nRUN pip install --no-cache-dir "remote-module-sdk>=0.1.0" "uvicorn>=0.30"\nCOPY app.py .\nUSER 65532\nEXPOSE 8080\nCMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8080"]\n`,
     );
   } else {
     throw new Error(`Unsupported --lang "${lang}" (expected "go" or "python").`);

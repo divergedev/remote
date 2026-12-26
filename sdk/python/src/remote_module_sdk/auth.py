@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
+import json
 import os
 import time
 from dataclasses import dataclass, field
@@ -202,49 +204,67 @@ class OIDCVerifier:
         self._http_client = http_client
         self._keys: dict[str, jwt.PyJWK] = {}
         self._last_refresh = 0.0
+        self._refresh_lock = asyncio.Lock()
 
     async def _fetch_bounded_json(self, url: str) -> dict:
         _validate_oidc_url(url)
         client = self._http_client or httpx.AsyncClient(timeout=5.0, follow_redirects=False)
         owns = self._http_client is None
         try:
-            resp = await client.get(url, headers={"Accept": "application/json"})
-            resp.raise_for_status()
-            if len(resp.content) > MAX_BODY_BYTES:
-                raise AuthError(401, "UNAUTHENTICATED", "OIDC discovery/JWKS exceeds 64 KiB cap.")
-            return resp.json()
+            async with client.stream(
+                "GET",
+                url,
+                headers={"Accept": "application/json", "Accept-Encoding": "identity"},
+            ) as resp:
+                resp.raise_for_status()
+                if resp.headers.get("content-encoding", "").strip():
+                    raise AuthError(401, "UNAUTHENTICATED", "OIDC discovery/JWKS Content-Encoding rejected.")
+                cl_raw = resp.headers.get("content-length", "").strip()
+                if cl_raw:
+                    try:
+                        if int(cl_raw) > MAX_BODY_BYTES:
+                            raise AuthError(401, "UNAUTHENTICATED", "OIDC discovery/JWKS exceeds 64 KiB cap.")
+                    except ValueError as exc:
+                        raise AuthError(401, "UNAUTHENTICATED", "Invalid Content-Length on OIDC response.") from exc
+                buf = bytearray()
+                async for chunk in resp.aiter_bytes():
+                    buf.extend(chunk)
+                    if len(buf) > MAX_BODY_BYTES:
+                        raise AuthError(401, "UNAUTHENTICATED", "OIDC discovery/JWKS exceeds 64 KiB cap.")
+            return json.loads(bytes(buf))
         finally:
             if owns:
                 await client.aclose()
 
     async def _refresh_jwks(self, force: bool = False) -> None:
-        if not force and self._keys:
-            return
-        now_m = time.monotonic()
-        if self._last_refresh and (now_m - self._last_refresh) < self._min_refresh_gap:
-            raise AuthError(401, "UNAUTHENTICATED", "JWKS refresh rate-limited.")
-        self._last_refresh = now_m
-        if not self._jwks_url:
-            disc = await self._fetch_bounded_json(f"{self.issuer}/.well-known/openid-configuration")
-            disc_iss = str(disc.get("issuer", "")).rstrip("/")
-            if disc_iss and disc_iss != self.issuer:
-                raise AuthError(401, "UNAUTHENTICATED", "OIDC discovery issuer mismatch.")
-            self._jwks_url = _validate_oidc_url(str(disc["jwks_uri"]))
-        doc = await self._fetch_bounded_json(self._jwks_url)
-        parsed: dict[str, jwt.PyJWK] = {}
-        for item in doc.get("keys", []):
-            kid = item.get("kid")
-            if not kid:
-                continue
-            if item.get("use") and item.get("use") != "sig":
-                continue
-            try:
-                parsed[str(kid)] = jwt.PyJWK.from_dict(item)
-            except Exception:
-                continue
-        if not parsed:
-            raise AuthError(401, "UNAUTHENTICATED", "JWKS contained no usable signing keys.")
-        self._keys = parsed
+        async with self._refresh_lock:
+            if not force and self._keys:
+                return
+            now_m = time.monotonic()
+            if self._last_refresh and (now_m - self._last_refresh) < self._min_refresh_gap:
+                raise AuthError(401, "UNAUTHENTICATED", "JWKS refresh rate-limited.")
+            self._last_refresh = now_m
+            if not self._jwks_url:
+                disc = await self._fetch_bounded_json(f"{self.issuer}/.well-known/openid-configuration")
+                disc_iss = str(disc.get("issuer", "")).strip().rstrip("/")
+                if not disc_iss or disc_iss != self.issuer:
+                    raise AuthError(401, "UNAUTHENTICATED", "OIDC discovery issuer missing or mismatch.")
+                self._jwks_url = _validate_oidc_url(str(disc["jwks_uri"]))
+            doc = await self._fetch_bounded_json(self._jwks_url)
+            parsed: dict[str, jwt.PyJWK] = {}
+            for item in doc.get("keys", []):
+                kid = item.get("kid")
+                if not kid:
+                    continue
+                if item.get("use") and item.get("use") != "sig":
+                    continue
+                try:
+                    parsed[str(kid)] = jwt.PyJWK.from_dict(item)
+                except Exception:
+                    continue
+            if not parsed:
+                raise AuthError(401, "UNAUTHENTICATED", "JWKS contained no usable signing keys.")
+            self._keys = parsed
 
     async def _lookup_key(self, kid: str) -> jwt.PyJWK:
         if kid in self._keys:
@@ -280,7 +300,7 @@ class OIDCVerifier:
 
         auth_time: datetime | None = None
         raw_at = claims.get("auth_time")
-        if isinstance(raw_at, (int, float)) and raw_at > 0:
+        if isinstance(raw_at, (int, float)) and not isinstance(raw_at, bool) and raw_at > 0:
             auth_time = datetime.fromtimestamp(int(raw_at), tz=timezone.utc)
         raw_amr = claims.get("amr")
         amr = [str(a).strip() for a in raw_amr if str(a).strip()] if isinstance(raw_amr, list) else []

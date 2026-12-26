@@ -6,16 +6,17 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 CONTRACT_VERSION = "remote.module.v1alpha1"
 DEFAULT_MIN_REMOTE_VERSION = "0.6.0"
 MAX_BODY_BYTES = 64 * 1024
+RESERVED_ROUTER_KEYS = frozenset({"pluginId", "path", "screen", "params"})
 
 Tone = Literal["neutral", "good", "warn", "danger"]
 ActionClass = Literal["approval", "emergency_stop", "operate"]
 OpenCoreKind = Literal["run", "mission", "inbox", "ops"]
-SlotState = Literal["pending", "running", "paused", "succeeded", "failed", "aborted"]
+SlotState = Literal["queued", "running", "waiting_human", "paused", "failed", "succeeded"]
 
 
 class Caller(BaseModel):
@@ -31,11 +32,11 @@ class Caller(BaseModel):
 
 
 class ClientInfo(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
-    platform: str | None = None
-    appVersion: str | None = None
-    locale: str | None = None
+    remoteVersion: str = "0.6.0"
+    platform: Literal["ios", "android", "web"] = "web"
+    blockTypes: list[str] | None = None
 
 
 class ManifestRequest(BaseModel):
@@ -94,6 +95,16 @@ class ScreenRequest(BaseModel):
     screenId: str
     params: dict[str, str] = Field(default_factory=dict)
     client: ClientInfo = Field(default_factory=ClientInfo)
+
+    @field_validator("params")
+    @classmethod
+    def _validate_params(cls, v: dict[str, str]) -> dict[str, str]:
+        if len(v) > 16:
+            raise ValueError("ScreenRequest.params exceeds maxProperties 16.")
+        for k in v:
+            if k in RESERVED_ROUTER_KEYS:
+                raise ValueError(f"Reserved router key {k!r} is not allowed in params.")
+        return v
 
 
 class ActionRequest(BaseModel):
@@ -204,7 +215,10 @@ class ActionInput(BaseModel):
     label: str
     type: Literal["text", "number", "select"]
     required: bool = False
+    defaultValue: str | None = None
     placeholder: str | None = None
+    min: float | None = None
+    max: float | None = None
     options: list[FilterOption] | None = None
 
 
@@ -215,7 +229,7 @@ class MutateTarget(BaseModel):
     actionId: str
     actionClass: ActionClass = "operate"
     params: dict[str, str] = Field(default_factory=dict)
-    confirm: Literal["slide_with_reason"] = "slide_with_reason"
+    confirm: Literal["slide", "slide_with_reason"] = "slide_with_reason"
     confirmTitle: str
     confirmSummary: str
     reasonPlaceholder: str | None = None
@@ -223,6 +237,11 @@ class MutateTarget(BaseModel):
     requirePasskeyAmr: bool | None = None
     inputs: list[ActionInput] | None = Field(default=None, max_length=4)
 
+
+NonMutateActionTarget = Annotated[
+    OpenLinkTarget | NavigateTarget | OpenCoreTarget,
+    Field(discriminator="type"),
+]
 
 ActionTarget = Annotated[
     OpenLinkTarget | NavigateTarget | OpenCoreTarget | MutateTarget,
@@ -246,7 +265,7 @@ class AlertBlock(BaseModel):
     type: Literal["alert"] = "alert"
     tone: Tone
     title: str
-    body: str | None = None
+    body: str
 
 
 class MetricItem(BaseModel):
@@ -296,7 +315,7 @@ class FilterBarBlock(BaseModel):
     controls: list[FilterControl] = Field(max_length=4)
 
 
-class KVItem(BaseModel):
+class KvPair(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     key: str
@@ -305,16 +324,19 @@ class KVItem(BaseModel):
     copyable: bool = False
 
 
+KVItem = KvPair
+
+
 class KVListBlock(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str | None = None
     type: Literal["kv_list"] = "kv_list"
     heading: str | None = None
-    items: list[KVItem] = Field(max_length=20)
+    pairs: list[KvPair] = Field(max_length=20)
 
 
-class ListItem(BaseModel):
+class ItemListRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str
@@ -322,7 +344,10 @@ class ListItem(BaseModel):
     subtitle: str | None = None
     badge: str | None = None
     tone: Tone | None = None
-    onTap: ActionTarget | None = None
+    onTap: NonMutateActionTarget | None = None
+
+
+ListItem = ItemListRow
 
 
 class ItemListBlock(BaseModel):
@@ -331,7 +356,7 @@ class ItemListBlock(BaseModel):
     id: str | None = None
     type: Literal["item_list"] = "item_list"
     heading: str | None = None
-    items: list[ListItem] = Field(max_length=50)
+    rows: list[ItemListRow] = Field(max_length=50)
     truncated: bool | None = None
     totalCount: int | None = None
 
@@ -344,6 +369,13 @@ class TableColumn(BaseModel):
     align: Literal["left", "right"] | None = None
 
 
+class TableRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    cells: dict[str, str]
+
+
 class TableBlock(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -351,7 +383,7 @@ class TableBlock(BaseModel):
     type: Literal["table"] = "table"
     heading: str | None = None
     columns: list[TableColumn] = Field(max_length=6)
-    rows: list[dict[str, str]] = Field(max_length=50)
+    rows: list[TableRow] = Field(max_length=50)
     truncated: bool | None = None
     totalCount: int | None = None
 
@@ -391,10 +423,10 @@ ModuleBlock = Annotated[
 class ViewResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    title: str | None = None
+    title: str
     subtitle: str | None = None
-    generatedAt: str | None = None
+    generatedAt: str
     refreshAfterSeconds: int | None = None
     viewEtag: str | None = None
     empty: bool | None = None
-    blocks: list[Any] = Field(default_factory=list, max_length=20)
+    blocks: list[ModuleBlock] = Field(default_factory=list, max_length=20)

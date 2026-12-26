@@ -7,6 +7,15 @@
  * - If a corporate proxy / Zscaler falls back to an HTTP GET on `/auth/mobile/callback`,
  *   PKCE S256 renders `?code=` unusable AND this edge scrubs all query strings (zero
  *   logging of authorization codes), returning 400 with strict no-store/no-referrer/CSP.
+ *
+ * Runtime adapter example (Cloudflare Workers / Fetch-compatible edge):
+ *   export default {
+ *     async fetch(request: Request): Promise<Response> {
+ *       const res = handleModeACallbackRequest(request, aasaJson, assetLinksJson);
+ *       console.log({ method: request.method, path: res.logPath, status: res.status });
+ *       return new Response(res.body, { status: res.status, headers: res.headers });
+ *     },
+ *   };
  */
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -64,7 +73,7 @@ export function handleModeACallbackRequest(
     };
   }
 
-  if (parsed.pathname === '/auth/mobile/callback') {
+  if (parsed.pathname === '/auth/mobile/callback' || parsed.pathname === '/auth/mobile/callback/') {
     return {
       status: 400,
       headers: {

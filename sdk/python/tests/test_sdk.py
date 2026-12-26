@@ -16,13 +16,22 @@ from remote_module_sdk import (
     ActionRequest,
     ActionResponse,
     Caller,
+    ItemListBlock,
+    KVListBlock,
     ModuleApp,
     OIDCVerifier,
+    ScreenRequest,
+    SlotContext,
+    TableBlock,
     ValidationError,
+    ViewResponse,
     action_payload_hash,
     compute_displayed_confirm_hash,
     sign_proxy_assertion,
 )
+from remote_module_sdk.confirm import DEFAULT_VIEW_ETAG_TTL
+from datetime import timedelta
+from pydantic import ValidationError as PydanticValidationError
 
 GOLDEN_HASH = "ffb2bfebb3b5f79b2f800be1de5293e93c9dfa2185aea67f0233319ee64c249e"
 
@@ -117,6 +126,7 @@ def test_module_app_full_lifecycle() -> None:
         }
         return {
             "title": "Py Demo",
+            "generatedAt": sdk.now_rfc3339(),
             "viewEtag": sdk.mint_view_etag(caller=caller, state_digest="active:1", actions=[action]),
             "blocks": [],
         }
@@ -242,4 +252,95 @@ async def test_oidc_verifier_loopback_guard_and_rotation(monkeypatch: pytest.Mon
     t2 = jwt.encode({"iss": "http://127.0.0.1:9123", "aud": "m1", "sub": "bob", "exp": now + 300, "acr": "phr"}, k2, algorithm="RS256", headers={"kid": "k2"})
     c2 = await v.verify_token(t2)
     assert c2.sub == "bob" and c2.auth_time is None and c2.acr == "phr"
+
+    # auth_time as bool must be ignored (fail closed).
+    t_bool = jwt.encode({"iss": "http://127.0.0.1:9123", "aud": "m1", "sub": "eve", "exp": now + 300, "auth_time": True}, k2, algorithm="RS256", headers={"kid": "k2"})
+    c_bool = await v.verify_token(t_bool)
+    assert c_bool.auth_time is None
     await client.aclose()
+
+    # Empty discovery issuer must fail closed.
+    def empty_iss_handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"issuer": "", "jwks_uri": "http://127.0.0.1:9124/jwks"})
+
+    client_bad = httpx.AsyncClient(transport=httpx.MockTransport(empty_iss_handler))
+    v_bad = OIDCVerifier(issuer="http://127.0.0.1:9124", mobile_client_id="m1", min_refresh_gap_seconds=0.0, http_client=client_bad)
+    with pytest.raises(Exception):
+        await v_bad._refresh_jwks(force=True)
+    await client_bad.aclose()
+
+    # Oversized OIDC response (>64 KiB) must fail closed during streaming.
+    def big_handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"x" * (70 * 1024))
+
+    client_big = httpx.AsyncClient(transport=httpx.MockTransport(big_handler))
+    v_big = OIDCVerifier(issuer="http://127.0.0.1:9125", mobile_client_id="m1", min_refresh_gap_seconds=0.0, http_client=client_big)
+    with pytest.raises(Exception):
+        await v_big._refresh_jwks(force=True)
+    await client_big.aclose()
+
+
+def test_stage21_schema_parity_and_validation() -> None:
+    assert DEFAULT_VIEW_ETAG_TTL == timedelta(minutes=15)
+
+    # Valid blocks match OpenAPI wire contract.
+    view = ViewResponse.model_validate({
+        "title": "Parity View",
+        "generatedAt": "2026-12-26T12:00:00Z",
+        "blocks": [
+            {"type": "kv_list", "pairs": [{"key": "k", "value": "v"}]},
+            {"type": "item_list", "rows": [{"id": "r1", "title": "Row 1", "onTap": {"type": "navigate", "screenId": "detail"}}]},
+            {"type": "table", "columns": [{"key": "c1", "label": "Col 1"}], "rows": [{"id": "t1", "cells": {"c1": "val"}}]},
+        ],
+    })
+    assert isinstance(view.blocks[0], KVListBlock)
+    assert isinstance(view.blocks[1], ItemListBlock)
+    assert isinstance(view.blocks[2], TableBlock)
+
+    # mutate target is forbidden on ItemListRow.onTap.
+    with pytest.raises(PydanticValidationError):
+        ItemListBlock.model_validate({
+            "type": "item_list",
+            "rows": [{
+                "id": "r1",
+                "title": "Bad",
+                "onTap": {"type": "mutate", "actionId": "x", "confirmTitle": "X", "confirmSummary": "X"},
+            }],
+        })
+
+    # SlotContext.state enum matches OpenAPI.
+    assert SlotContext(cellRegion="us", state="waiting_human").state == "waiting_human"
+    assert SlotContext(cellRegion="us", state="queued").state == "queued"
+    with pytest.raises(PydanticValidationError):
+        SlotContext(cellRegion="us", state="aborted")  # type: ignore[arg-type]
+
+    # ScreenRequest params <= 16 and reserved keys rejected.
+    with pytest.raises(PydanticValidationError):
+        ScreenRequest(screenId="overview", params={f"k{i}": "v" for i in range(17)})
+    with pytest.raises(PydanticValidationError):
+        ScreenRequest(screenId="overview", params={"pluginId": "evil"})
+
+    # FastAPI returns 400 INVALID_ARGUMENT on Pydantic schema errors and 413 on chunked >64 KiB body.
+    app = FastAPI()
+    sdk = ModuleApp(app, module_id="s21-py", display_name="S21", cell_region="us", hmac_key="s21-secret")
+
+    @app.post("/v1alpha1/screen")
+    async def scr(req: ScreenRequest, caller: Caller = Depends(sdk.auth)) -> dict:
+        return {"title": "OK", "generatedAt": sdk.now_rfc3339(), "blocks": []}
+
+    c = TestClient(app)
+    hdrs = _signed_headers("s21-secret", "s21-py", "alice")
+    r_bad = c.post("/v1alpha1/screen", json={"screenId": "overview", "params": {"pluginId": "bad"}}, headers=hdrs)
+    assert r_bad.status_code == 400 and r_bad.json()["code"] == "INVALID_ARGUMENT"
+
+    # Chunked >64 KiB payload without Content-Length returns 413.
+    async def _gen():
+        for _ in range(10):
+            yield b"a" * 8192
+
+    def _sync_gen():
+        for _ in range(10):
+            yield b"a" * 8192
+
+    r_big = c.post("/v1alpha1/screen", content=_sync_gen(), headers=hdrs)
+    assert r_big.status_code == 413

@@ -19,11 +19,17 @@ const BLOCK_ITEM_LIMITS = {
   metrics: { key: 'items', max: 6 },
   chart: { key: 'points', max: 60 },
   filter_bar: { key: 'controls', max: 4 },
-  kv_list: { key: 'items', max: 20 },
-  item_list: { key: 'items', max: 50 },
+  kv_list: { key: 'pairs', max: 20 },
+  item_list: { key: 'rows', max: 50 },
   table: { key: 'rows', max: 50 },
   log_snippet: { key: 'lines', max: 200 },
   actions: { key: 'actions', max: 4 },
+};
+const NON_MUTATE_TARGETS = new Set(['open_link', 'navigate', 'open_core']);
+const CLIENT_INFO = {
+  remoteVersion: '0.6.0',
+  platform: 'web',
+  blockTypes: [...ALLOWED_BLOCKS],
 };
 const BIDI_RE = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
 
@@ -78,19 +84,81 @@ export function signProxyHeaders({
   };
 }
 
-function validateBlocks(blocks) {
+export function validateBlocks(blocks, { isSlot = false } = {}) {
   if (!Array.isArray(blocks)) return 'blocks must be an array';
   if (blocks.length > 20) return `blocks length ${blocks.length} exceeds maxItems 20`;
   for (const b of blocks) {
     if (!b || typeof b !== 'object' || !ALLOWED_BLOCKS.has(b.type)) {
       return `unsupported block type "${b?.type}"`;
     }
+    if (isSlot && b.type === 'filter_bar') {
+      return 'filter_bar is screen-only and forbidden in /v1alpha1/slot';
+    }
+    if (b.type === 'alert') {
+      if (typeof b.title !== 'string' || typeof b.body !== 'string') {
+        return 'alert block requires string title and body';
+      }
+    }
     const lim = BLOCK_ITEM_LIMITS[b.type];
-    if (lim && Array.isArray(b[lim.key]) && b[lim.key].length > lim.max) {
-      return `${b.type}.${lim.key} length ${b[lim.key].length} exceeds maxItems ${lim.max}`;
+    if (lim) {
+      if (!Array.isArray(b[lim.key])) {
+        return `${b.type}.${lim.key} must be an array`;
+      }
+      if (b[lim.key].length > lim.max) {
+        return `${b.type}.${lim.key} length ${b[lim.key].length} exceeds maxItems ${lim.max}`;
+      }
+    }
+    if (b.type === 'kv_list') {
+      for (const pair of b.pairs) {
+        if (!pair || typeof pair !== 'object' || typeof pair.key !== 'string' || typeof pair.value !== 'string') {
+          return 'kv_list.pairs items must have string key and value';
+        }
+      }
+    }
+    if (b.type === 'item_list') {
+      for (const row of b.rows) {
+        if (!row || typeof row !== 'object' || typeof row.id !== 'string' || typeof row.title !== 'string') {
+          return 'item_list.rows items must have string id and title';
+        }
+        if (row.onTap !== undefined && row.onTap !== null) {
+          if (!NON_MUTATE_TARGETS.has(row.onTap?.type)) {
+            return `item_list.rows[].onTap must be a non-mutate target, got "${row.onTap?.type}"`;
+          }
+        }
+      }
+    }
+    if (b.type === 'table') {
+      if (!Array.isArray(b.columns) || b.columns.length > 6) {
+        return 'table.columns must be an array with maxItems 6';
+      }
+      for (const row of b.rows) {
+        if (
+          !row ||
+          typeof row !== 'object' ||
+          typeof row.id !== 'string' ||
+          !row.cells ||
+          typeof row.cells !== 'object' ||
+          Array.isArray(row.cells)
+        ) {
+          return 'table.rows items must have string id and object cells';
+        }
+      }
     }
   }
   return null;
+}
+
+function validateViewResponse(res, { isSlot = false } = {}) {
+  if (!res.json || typeof res.json !== 'object') return 'view response must be JSON object';
+  const ct = String(res.headers.get('content-type') || '');
+  if (!/^application\/json(?:\s*;|$)/i.test(ct)) return `unexpected content-type "${ct}"`;
+  const cc = String(res.headers.get('cache-control') || '');
+  if (!/no-store/i.test(cc)) return `missing Cache-Control: no-store (got "${cc}")`;
+  const xcto = String(res.headers.get('x-content-type-options') || '');
+  if (xcto.toLowerCase() !== 'nosniff') return `missing X-Content-Type-Options: nosniff (got "${xcto}")`;
+  if (typeof res.json.title !== 'string') return 'ViewResponse.title must be a string';
+  if (typeof res.json.generatedAt !== 'string' || !res.json.generatedAt) return 'ViewResponse.generatedAt must be a non-empty string';
+  return validateBlocks(res.json.blocks, { isSlot });
 }
 
 function findMutateAction(view) {
@@ -134,7 +202,7 @@ async function reqJson(url, { method = 'POST', headers = {}, body } = {}) {
 }
 
 /**
- * Runs 12 adversarial remote.module.v1alpha1 conformance checks against a live module.
+ * Runs 13 adversarial remote.module.v1alpha1 conformance checks against a live module.
  */
 export async function validateModule({
   url,
@@ -176,7 +244,12 @@ export async function validateModule({
             }
           : {}),
       };
-      child = spawn(execCmd, { shell: true, env, stdio: ['ignore', 'pipe', 'pipe'] });
+      child = spawn(execCmd, {
+        shell: true,
+        env,
+        detached: process.platform !== 'win32',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
       await waitForHealth(baseUrl);
     }
 
@@ -198,7 +271,7 @@ export async function validateModule({
     // 2. 401 on unauthenticated POST /v1alpha1/manifest
     const unauth = await reqJson(`${baseUrl}/v1alpha1/manifest`, {
       headers: { 'Content-Type': 'application/json' },
-      body: { client: {} },
+      body: { client: CLIENT_INFO },
     });
     check('reject_unauthenticated', unauth.status === 401, `status=${unauth.status}`);
 
@@ -212,7 +285,7 @@ export async function validateModule({
     // 4. HMAC-signed manifest
     const man = await reqJson(`${baseUrl}/v1alpha1/manifest`, {
       headers: hmacHeaders({ moduleId: resolvedModuleId }),
-      body: { client: { platform: 'web' } },
+      body: { client: CLIENT_INFO },
     });
     check(
       'hmac_manifest',
@@ -223,7 +296,7 @@ export async function validateModule({
     // 5. Tampered HMAC signature -> 401
     const badSig = await reqJson(`${baseUrl}/v1alpha1/manifest`, {
       headers: { ...hmacHeaders({ moduleId: resolvedModuleId }), 'X-Remote-Module-Signature': '0'.repeat(64) },
-      body: { client: {} },
+      body: { client: CLIENT_INFO },
     });
     check('reject_tampered_hmac', badSig.status === 401, `status=${badSig.status}`);
 
@@ -232,30 +305,30 @@ export async function validateModule({
       const tok = oidc.mintToken({ aud: clientId, sub: 'alice', email: 'alice@example.com', authTime: nowSec - 30, amr: ['hwk'] });
       const oidcMan = await reqJson(`${baseUrl}/v1alpha1/manifest`, {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
-        body: { client: { platform: 'ios' } },
+        body: { client: { ...CLIENT_INFO, platform: 'ios' } },
       });
       check('oidc_bearer_manifest', oidcMan.status === 200, `status=${oidcMan.status}`);
     } else {
       check('oidc_bearer_manifest', true, 'skipped (--mock-oidc not set)');
     }
 
-    // 7. Slot schema & 64 KiB cap
+    // 7. Slot schema, headers & 64 KiB cap
     const slotRes = await reqJson(`${baseUrl}/v1alpha1/slot`, {
       headers: hmacHeaders({ moduleId: resolvedModuleId }),
-      body: { slot: slotName, context: slotContext, client: { platform: 'web' } },
+      body: { slot: slotName, context: slotContext, client: CLIENT_INFO },
     });
-    const slotErr = slotRes.status === 200 ? validateBlocks(slotRes.json?.blocks) : `status=${slotRes.status}`;
+    const slotErr = slotRes.status === 200 ? validateViewResponse(slotRes, { isSlot: true }) : `status=${slotRes.status}`;
     check('slot_schema_and_cap', slotRes.status === 200 && !slotErr && slotRes.bytes <= MAX_BYTES, slotErr || `bytes=${slotRes.bytes}`);
 
-    // 8. Screen schema & 404 NOT_FOUND on unknown screen
+    // 8. Screen schema, headers & 404 NOT_FOUND on unknown screen
     const scrRes = await reqJson(`${baseUrl}/v1alpha1/screen`, {
       headers: hmacHeaders({ moduleId: resolvedModuleId }),
-      body: { screenId, params: {}, client: { platform: 'web' } },
+      body: { screenId, params: {}, client: CLIENT_INFO },
     });
-    const scrErr = scrRes.status === 200 ? validateBlocks(scrRes.json?.blocks) : `status=${scrRes.status}`;
+    const scrErr = scrRes.status === 200 ? validateViewResponse(scrRes, { isSlot: false }) : `status=${scrRes.status}`;
     const missScr = await reqJson(`${baseUrl}/v1alpha1/screen`, {
       headers: hmacHeaders({ moduleId: resolvedModuleId }),
-      body: { screenId: 'nonexistent-screen-xyz', params: {}, client: { platform: 'web' } },
+      body: { screenId: 'nonexistent-screen-xyz', params: {}, client: CLIENT_INFO },
     });
     check(
       'screen_schema_and_404',
@@ -280,7 +353,7 @@ export async function validateModule({
         expectedViewEtag: activeView.viewEtag,
         displayedConfirmHash: ch,
         idempotencyKey: `cli-idem-${Date.now()}`,
-        client: { platform: 'web' },
+        client: CLIENT_INFO,
       };
 
       // 9. Stale auth_time -> 403 FRESH_AUTH_REQUIRED (and missing passkey -> 403 PASSKEY_REQUIRED)
@@ -349,13 +422,36 @@ export async function validateModule({
         `ok=${rOk.status} replay=${rReplay.status} conflict=${rConflict.status}/${rConflict.json?.code}`,
       );
     }
+
+    // 13. Oversized request body (> 64 KiB) -> 413
+    const bigRes = await reqJson(`${baseUrl}/v1alpha1/manifest`, {
+      headers: hmacHeaders({ moduleId: resolvedModuleId }),
+      body: ' '.repeat(MAX_BYTES + 1024),
+    });
+    check('reject_oversized_body_413', bigRes.status === 413, `status=${bigRes.status}`);
   } finally {
-    if (child && !child.killed) {
-      child.kill('SIGTERM');
+    if (child && child.pid) {
+      const killGroup = (sig) => {
+        try {
+          if (process.platform !== 'win32') process.kill(-child.pid, sig);
+          else child.kill(sig);
+        } catch {
+          // already exited
+        }
+      };
+      killGroup('SIGTERM');
       await new Promise((r) => {
-        child.once('exit', r);
-        setTimeout(r, 1500);
+        const timer = setTimeout(() => {
+          killGroup('SIGKILL');
+          r();
+        }, 1500);
+        child.once('exit', () => {
+          clearTimeout(timer);
+          r();
+        });
       });
+      child.stdout?.destroy();
+      child.stderr?.destroy();
     }
     if (oidc) {
       await oidc.close();

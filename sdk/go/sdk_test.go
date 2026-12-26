@@ -262,11 +262,16 @@ func TestModuleAppFullHTTPLifecycle(t *testing.T) {
 			etag, _ := app.MintViewETag(caller, "active:10.00", []ActionDigestInput{{
 				ActionID: "adjust", ConfirmTitle: "Adjust?", ConfirmSummary: "Cap $10", Params: map[string]string{"id": "1"},
 			}})
-			return ViewResponse{Title: "Spend", ViewETag: etag, Blocks: []any{}}, nil
+			return ViewResponse{Title: "Spend", GeneratedAt: now.Format(time.RFC3339), ViewETag: etag, Blocks: []any{}}, nil
 		},
 		OnAction: func(ctx context.Context, caller Caller, req ActionRequest) (ActionResponse, error) {
 			if st, eb := app.RequireStepUp(caller, 15, false); eb != nil {
 				return ActionResponse{}, &HTTPError{Status: st, Body: *eb}
+			}
+			if cached, found, st, eb := app.CheckIdempotent(ctx, caller, req); eb != nil {
+				return ActionResponse{}, &HTTPError{Status: st, Body: *eb}
+			} else if found {
+				return cached, nil
 			}
 			if st, eb := app.VerifyViewAndConfirm(caller, "active:10.00", req); eb != nil {
 				return ActionResponse{}, &HTTPError{Status: st, Body: *eb}
@@ -368,5 +373,119 @@ func TestModuleAppFullHTTPLifecycle(t *testing.T) {
 	})
 	if st != http.StatusServiceUnavailable || eb == nil {
 		t.Fatalf("expected 503 on store error, got %d %+v", st, eb)
+	}
+}
+
+func TestStage21SchemaParityAndValidationGuards(t *testing.T) {
+	if DefaultViewETagTTL != 15*time.Minute {
+		t.Fatalf("expected DefaultViewETagTTL=15m, got %s", DefaultViewETagTTL)
+	}
+	// Verify kv_list.pairs, item_list.rows (with NonMutateTarget), table.rows[{id,cells}], ClientInfo
+	kvRaw, _ := json.Marshal(KVListBlock{Type: "kv_list", Pairs: []KvPair{{Key: "k", Value: "v"}}})
+	if !strings.Contains(string(kvRaw), `"pairs"`) || strings.Contains(string(kvRaw), `"items"`) {
+		t.Fatalf("kv_list wire mismatch: %s", kvRaw)
+	}
+	ilRaw, _ := json.Marshal(ItemListBlock{Type: "item_list", Rows: []ItemListRow{{ID: "r1", Title: "Row 1", OnTap: NavigateTarget{Type: "navigate", ScreenID: "detail"}}}})
+	if !strings.Contains(string(ilRaw), `"rows"`) || strings.Contains(string(ilRaw), `"items"`) {
+		t.Fatalf("item_list wire mismatch: %s", ilRaw)
+	}
+	tblRaw, _ := json.Marshal(TableBlock{
+		Type:    "table",
+		Columns: []TableColumn{{Key: "k", Label: "K"}},
+		Rows:    []TableRow{{ID: "t1", Cells: map[string]string{"k": "val"}}},
+	})
+	if !strings.Contains(string(tblRaw), `"cells"`) || !strings.Contains(string(tblRaw), `"id":"t1"`) {
+		t.Fatalf("table wire mismatch: %s", tblRaw)
+	}
+	ciRaw, _ := json.Marshal(ClientInfo{RemoteVersion: "0.6.0", Platform: "web", BlockTypes: []string{"alert"}})
+	if !strings.Contains(string(ciRaw), `"remoteVersion":"0.6.0"`) {
+		t.Fatalf("ClientInfo wire mismatch: %s", ciRaw)
+	}
+
+	// ScreenRequest.params > 16 and reserved router keys return 400 INVALID_ARGUMENT; SlotContext.state validated.
+	now := time.Date(2026, 12, 26, 18, 0, 0, 0, time.UTC)
+	const secret = "s21-secret"
+	app, err := NewModuleApp(Config{
+		ModuleID: "s21-mod", CellRegion: "us", HMACSecret: secret, Now: func() time.Time { return now },
+		OnSlot: func(_ context.Context, _ Caller, _ SlotRequest) (ViewResponse, error) {
+			return ViewResponse{Title: "S", GeneratedAt: now.Format(time.RFC3339), Blocks: []any{}}, nil
+		},
+		OnScreen: func(_ context.Context, _ Caller, _ ScreenRequest) (ViewResponse, error) {
+			return ViewResponse{Title: "S", GeneratedAt: now.Format(time.RFC3339), Blocks: []any{}}, nil
+		},
+		OnAction: func(_ context.Context, _ Caller, _ ActionRequest) (ActionResponse, error) {
+			return ActionResponse{StatusMessage: "ok", Tone: "good"}, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewModuleApp: %v", err)
+	}
+	h := app.Handler()
+	post := func(path string, body any) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(body)
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		ts := strconv.FormatInt(now.Unix(), 10)
+		req.Header.Set(HeaderModuleID, "s21-mod")
+		req.Header.Set(HeaderSub, "alice")
+		req.Header.Set(HeaderTimestamp, ts)
+		req.Header.Set(HeaderSignature, SignProxyAssertion(secret, "s21-mod", "alice", "", "", "", "", "", ts))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if r := post("/v1alpha1/slot", SlotRequest{Slot: "ops_sections", Context: SlotContext{CellRegion: "us", State: "aborted"}}); r.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid slot state, got %d", r.Code)
+	}
+	for _, okState := range []string{"queued", "waiting_human"} {
+		if r := post("/v1alpha1/slot", SlotRequest{Slot: "ops_sections", Context: SlotContext{CellRegion: "us", State: okState}}); r.Code != http.StatusOK {
+			t.Fatalf("expected 200 on valid slot state %s, got %d", okState, r.Code)
+		}
+	}
+	tooMany := map[string]string{}
+	for i := 0; i < 17; i++ {
+		tooMany["k"+strconv.Itoa(i)] = "v"
+	}
+	if r := post("/v1alpha1/screen", ScreenRequest{ScreenID: "overview", Params: tooMany}); r.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on >16 screen params, got %d", r.Code)
+	}
+	if r := post("/v1alpha1/screen", ScreenRequest{ScreenID: "overview", Params: map[string]string{"pluginId": "bad"}}); r.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on reserved router key, got %d", r.Code)
+	}
+
+	// CheckIdempotent replays committed 200 even after stateDigest changes and flags conflicts.
+	store := NewMemoryIdempotencyStore()
+	caller := Caller{Sub: "alice"}
+	actReq := ActionRequest{ActionID: "act", Reason: "first", IdempotencyKey: "k-replay"}
+	if _, st, eb := RunIdempotent(context.Background(), store, caller, actReq, time.Hour, func() (ActionResponse, error) {
+		return ActionResponse{StatusMessage: "done", Tone: "good"}, nil
+	}); st != http.StatusOK || eb != nil {
+		t.Fatalf("RunIdempotent failed: %d %+v", st, eb)
+	}
+	if resp, found, st, eb := CheckIdempotent(context.Background(), store, caller, actReq); !found || st != http.StatusOK || eb != nil || resp.StatusMessage != "done" {
+		t.Fatalf("CheckIdempotent replay failed: found=%v st=%d eb=%+v resp=%+v", found, st, eb, resp)
+	}
+	if _, found, st, eb := CheckIdempotent(context.Background(), store, caller, ActionRequest{ActionID: "act", Reason: "tampered", IdempotencyKey: "k-replay"}); !found || st != http.StatusConflict || eb == nil || eb.Code != "IDEMPOTENCY_KEY_CONFLICT" {
+		t.Fatalf("CheckIdempotent conflict failed: found=%v st=%d eb=%+v", found, st, eb)
+	}
+
+	// OIDC discovery with missing/empty issuer must fail closed.
+	t.Setenv("REMOTE_ALLOW_LOOPBACK_OIDC", "1")
+	var badSrv *httptest.Server
+	badSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/.well-known/openid-configuration" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"issuer": "", "jwks_uri": badSrv.URL + "/jwks"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{}})
+	}))
+	defer badSrv.Close()
+	ov, err := NewOIDCVerifier(OIDCConfig{Issuer: badSrv.URL, MobileClientID: "c1"})
+	if err != nil {
+		t.Fatalf("NewOIDCVerifier: %v", err)
+	}
+	if err := ov.refreshJWKS(context.Background(), true); err == nil {
+		t.Fatal("expected empty discovery issuer to fail closed")
 	}
 }

@@ -8,7 +8,7 @@ import test from 'node:test';
 import { startDevHarness } from '../src/dev.mjs';
 import { scaffoldModule } from '../src/init.mjs';
 import { assertLoopbackHost, startMockOidcServer } from '../src/mock-oidc.mjs';
-import { computeConfirmHash, validateModule } from '../src/validate.mjs';
+import { computeConfirmHash, validateBlocks, validateModule } from '../src/validate.mjs';
 
 test('assertLoopbackHost refuses non-loopback hosts', () => {
   assert.equal(assertLoopbackHost('127.0.0.1'), '127.0.0.1');
@@ -49,6 +49,8 @@ test('validateModule passes 12/12 checks and dev harness strips Cookie/Authoriza
   const modSrv = http.createServer(async (req, res) => {
     lastUpstreamHeaders = req.headers;
     const urlPath = (req.url || '/').split('?')[0];
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     if (urlPath === '/auth/config') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ contractVersion: 'remote.module.v1alpha1', moduleId, cellRegion: 'us' }));
@@ -73,14 +75,27 @@ test('validateModule passes 12/12 checks and dev harness strips Cookie/Authoriza
       return;
     }
     const raw = [];
-    for await (const c of req) raw.push(c);
+    let total = 0;
+    for await (const c of req) {
+      total += c.length;
+      if (total > 64 * 1024) {
+        res.writeHead(413, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ code: 'INVALID_ARGUMENT', message: 'too large' }));
+        return;
+      }
+      raw.push(c);
+    }
     const body = raw.length ? JSON.parse(Buffer.concat(raw).toString('utf8')) : {};
     const ch = computeConfirmHash('freeze', 'Freeze?', 'Halts wf-1', { runId: 'wf-1' });
     const view = {
       title: 'CLI Mod',
+      generatedAt: '2026-12-26T12:00:00Z',
       viewEtag: 'valid.etag',
       blocks: [
         { type: 'metrics', items: [{ label: 'State', value: 'Active' }] },
+        { type: 'kv_list', pairs: [{ key: 'env', value: 'dev' }] },
+        { type: 'item_list', rows: [{ id: 'r1', title: 'Row 1', onTap: { type: 'navigate', screenId: 'overview' } }] },
+        { type: 'table', columns: [{ key: 'k', label: 'K' }], rows: [{ id: 't1', cells: { k: 'v' } }] },
         {
           type: 'actions',
           actions: [
@@ -181,7 +196,7 @@ test('validateModule passes 12/12 checks and dev harness strips Cookie/Authoriza
   try {
     const out = await validateModule({ url: modUrl, moduleId, hmacSecret: secret, mockOidc: true });
     assert.equal(out.passed, true, JSON.stringify(out.results, null, 2));
-    assert.equal(out.results.length, 12);
+    assert.equal(out.results.length, 13);
 
     // Mock Envoy proxy strips Cookie/Authorization & signs HMAC.
     const proxied = await fetch(`${harness.proxyPrefix}v1alpha1/manifest`, {
@@ -215,4 +230,22 @@ test('validateModule passes 12/12 checks and dev harness strips Cookie/Authoriza
     await harness.close();
     await new Promise((resolve) => modSrv.close(resolve));
   }
+});
+
+test('validateBlocks rejects P0 block-schema drift and slot filter_bar', () => {
+  assert.match(validateBlocks([{ type: 'kv_list', items: [] }]) || '', /pairs/);
+  assert.match(validateBlocks([{ type: 'item_list', items: [] }]) || '', /rows/);
+  assert.match(
+    validateBlocks([{ type: 'table', columns: [{ key: 'k', label: 'K' }], rows: [{ k: 'v' }] }]) || '',
+    /cells/,
+  );
+  assert.match(
+    validateBlocks([{ type: 'item_list', rows: [{ id: '1', title: 'X', onTap: { type: 'mutate' } }] }]) || '',
+    /non-mutate/,
+  );
+  assert.match(
+    validateBlocks([{ type: 'filter_bar', submitScreenId: 'overview', controls: [] }], { isSlot: true }) || '',
+    /screen-only/,
+  );
+  assert.equal(validateBlocks([{ type: 'filter_bar', submitScreenId: 'overview', controls: [] }], { isSlot: false }), null);
 });

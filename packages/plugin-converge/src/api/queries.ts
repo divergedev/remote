@@ -54,9 +54,13 @@ function confirmationOptsForCell(cell: CellConfig | null | undefined): Confirmat
 
 export function useConvergeClient(): Client<typeof ConvergeService> | null {
   const cell = useSessionStore((s) => s.getActiveCellForPlane('converge'));
+  const demoMode = useSessionStore((s) => s.demoMode);
   const setLastError = useSessionStore((s) => s.setLastError);
 
   return useMemo(() => {
+    if (demoMode) {
+      return null;
+    }
     if (Platform.OS !== 'web' && !cell) {
       return null;
     }

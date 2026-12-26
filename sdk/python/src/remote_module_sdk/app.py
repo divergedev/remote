@@ -9,8 +9,8 @@ from datetime import datetime, timezone
 from typing import Awaitable, Callable
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from starlette.middleware.base import BaseHTTPMiddleware
 
 from .auth import (
     AuthError,
@@ -61,20 +61,88 @@ def _json_error(status_code: int, code: str, message: str, field_errors: dict[st
     )
 
 
-class _V1Alpha1GuardMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
-        if request.url.path.startswith("/v1alpha1/") and request.method == "POST":
-            ct = request.headers.get("content-type", "").strip()
+def _build_idem_key(sub: str, action_id: str, clean_key: str) -> str:
+    return f"{len(sub)}:{sub}|{len(action_id)}:{action_id}|{len(clean_key)}:{clean_key}"
+
+
+class _V1Alpha1GuardMiddleware:
+    """Pure ASGI middleware enforcing Content-Type, bounded 64 KiB body reads, and no-store headers."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path: str = scope.get("path", "")
+        method: str = scope.get("method", "").upper()
+        add_security_headers = path == "/auth/config" or path.startswith("/v1alpha1/")
+
+        async def _send_json_err(status_code: int, code: str, message: str) -> None:
+            resp = _json_error(status_code, code, message)
+            await resp(scope, receive, send)
+
+        if path.startswith("/v1alpha1/") and method == "POST":
+            hdrs = {k.lower(): v.decode("latin-1").strip() for k, v in scope.get("headers", [])}
+            ct = hdrs.get(b"content-type", "")
             if not JSON_CT_RE.match(ct):
-                return _json_error(415, "INVALID_ARGUMENT", "Content-Type must be application/json.")
-            body = await request.body()
-            if len(body) > MAX_BODY_BYTES:
-                return _json_error(413, "INVALID_ARGUMENT", "Request body exceeds 64 KiB limit.")
-        resp = await call_next(request)
-        if request.url.path == "/auth/config" or request.url.path.startswith("/v1alpha1/"):
-            resp.headers["Cache-Control"] = "no-store"
-            resp.headers["X-Content-Type-Options"] = "nosniff"
-        return resp
+                await _send_json_err(415, "INVALID_ARGUMENT", "Content-Type must be application/json.")
+                return
+            cl_raw = hdrs.get(b"content-length", "")
+            if cl_raw:
+                try:
+                    if int(cl_raw) > MAX_BODY_BYTES:
+                        await _send_json_err(413, "INVALID_ARGUMENT", "Request body exceeds 64 KiB limit.")
+                        return
+                except ValueError:
+                    await _send_json_err(400, "INVALID_ARGUMENT", "Invalid Content-Length header.")
+                    return
+            buf = bytearray()
+            more = True
+            while more:
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    return
+                chunk = message.get("body", b"")
+                buf.extend(chunk)
+                if len(buf) > MAX_BODY_BYTES:
+                    await _send_json_err(413, "INVALID_ARGUMENT", "Request body exceeds 64 KiB limit.")
+                    return
+                more = bool(message.get("more_body", False))
+
+            body_bytes = bytes(buf)
+            delivered = False
+
+            async def _replay_receive():
+                nonlocal delivered
+                if not delivered:
+                    delivered = True
+                    return {"type": "http.request", "body": body_bytes, "more_body": False}
+                return await receive()
+
+            inner_receive = _replay_receive
+        else:
+            inner_receive = receive
+
+        if not add_security_headers:
+            await self.app(scope, inner_receive, send)
+            return
+
+        async def _send_with_headers(message) -> None:
+            if message["type"] == "http.response.start":
+                raw_hdrs = [
+                    (k, v)
+                    for k, v in message.get("headers", [])
+                    if k.lower() not in (b"cache-control", b"x-content-type-options")
+                ]
+                raw_hdrs.append((b"cache-control", b"no-store"))
+                raw_hdrs.append((b"x-content-type-options", b"nosniff"))
+                message = {**message, "headers": raw_hdrs}
+            await send(message)
+
+        await self.app(scope, inner_receive, _send_with_headers)
 
 
 class ModuleApp:
@@ -148,6 +216,14 @@ class ModuleApp:
         @app.exception_handler(ValidationError)
         async def _val_exc_handler(_req: Request, exc: ValidationError) -> JSONResponse:
             return _json_error(422, "VALIDATION_ERROR", exc.message, exc.field_errors)
+
+        @app.exception_handler(RequestValidationError)
+        async def _req_val_exc_handler(_req: Request, exc: RequestValidationError) -> JSONResponse:
+            first_msg = "Invalid request payload."
+            errs = exc.errors()
+            if errs and isinstance(errs[0], dict) and errs[0].get("msg"):
+                first_msg = str(errs[0]["msg"])
+            return _json_error(400, "INVALID_ARGUMENT", first_msg)
 
         @app.get("/auth/config")
         async def auth_config() -> dict:
@@ -223,7 +299,7 @@ class ModuleApp:
         clean_key = req.idempotencyKey.strip()
         if not clean_key:
             return _json_error(400, "INVALID_ARGUMENT", "idempotencyKey is required.")
-        idem_key = f"{caller.sub}\x00{req.actionId}\x00{clean_key}"
+        idem_key = _build_idem_key(caller.sub, req.actionId, clean_key)
         p_hash = action_payload_hash(req)
         try:
             existing = await self._idempotency.get(idem_key)
@@ -250,7 +326,7 @@ class ModuleApp:
         clean_key = req.idempotencyKey.strip()
         if not clean_key:
             return _json_error(400, "INVALID_ARGUMENT", "idempotencyKey is required.")
-        idem_key = f"{caller.sub}\x00{req.actionId}\x00{clean_key}"
+        idem_key = _build_idem_key(caller.sub, req.actionId, clean_key)
         p_hash = action_payload_hash(req)
         try:
             existing = await self._idempotency.get(idem_key)

@@ -71,6 +71,20 @@ export async function startDevHarness({
         return;
       }
 
+      const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+      if (secFetchSite && secFetchSite !== 'same-origin') {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ code: 'PERMISSION_DENIED', message: 'Cross-site request rejected.' }));
+        return;
+      }
+      const origin = String(req.headers.origin || '').trim();
+      const expectedOrigin = `http://${safeHost === '::1' ? '[::1]' : safeHost}:${server.address().port}`;
+      if (origin && origin !== expectedOrigin) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ code: 'PERMISSION_DENIED', message: 'Origin mismatch rejected.' }));
+        return;
+      }
+
       // Explicitly strip inbound Cookie, Authorization, X-Auth-*, X-Remote-* and sign fresh HMAC headers.
       const fwdHeaders = {
         'Content-Type': 'application/json',
@@ -84,20 +98,33 @@ export async function startDevHarness({
           method: 'POST',
           headers: fwdHeaders,
           body: Buffer.concat(chunks),
+          redirect: 'error',
         });
         if (upRes.headers.get('content-encoding')) {
+          await upRes.body?.cancel?.();
           res.writeHead(502, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ code: 'INTERNAL', message: 'Upstream Content-Encoding rejected.' }));
           return;
         }
-        const upBuf = Buffer.from(await upRes.arrayBuffer());
-        if (upBuf.length > MAX_BYTES) {
-          res.writeHead(502, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ code: 'INTERNAL', message: 'Upstream response exceeds 64 KiB cap.' }));
-          return;
+        const upChunks = [];
+        let upTotal = 0;
+        if (upRes.body) {
+          const reader = upRes.body.getReader();
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            upTotal += value.byteLength;
+            if (upTotal > MAX_BYTES) {
+              await reader.cancel();
+              res.writeHead(502, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ code: 'INTERNAL', message: 'Upstream response exceeds 64 KiB cap.' }));
+              return;
+            }
+            upChunks.push(Buffer.from(value));
+          }
         }
         res.writeHead(upRes.status, { 'Content-Type': upRes.headers.get('content-type') || 'application/json' });
-        res.end(upBuf);
+        res.end(Buffer.concat(upChunks));
       } catch (err) {
         res.writeHead(502, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ code: 'INTERNAL', message: err instanceof Error ? err.message : 'Upstream failed.' }));

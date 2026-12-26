@@ -31,6 +31,8 @@ describe('Stage 2 commercial POC readiness', () => {
       activeCellUrl: null,
       principalId: null,
       demoMode: false,
+      demoSessionNonce: 0,
+      preDemoSnapshot: null,
       lastError: null,
     });
   });
@@ -106,9 +108,41 @@ describe('Stage 2 commercial POC readiness', () => {
       expect(useSessionStore.getState().demoMode).toBe(false);
       expect(useSessionStore.getState().pairedCells).toHaveLength(0);
       expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Re-entering demo mode after freeze automatically resets state to $25.00 active cap.
+      useSessionStore.getState().enterDemoMode(qc);
+      const resetScreen = await fetchModuleScreen(DEMO_MODULE_CELL, 'overview', { runId: 'r-demo' });
+      expect(resetScreen.viewEtag).toBe('demo.active.v1');
+      useSessionStore.getState().exitDemoMode(qc);
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+
+  it('Offline Demo Mode preserves pre-existing paired cells across enter/exit', () => {
+    const qc = new QueryClient();
+    const existingCell = {
+      ...DEMO_CONVERGE_CELL,
+      id: 'real-cell',
+      cellId: 'real-cell',
+      apiBaseUrl: 'https://converge.example.com',
+      displayName: 'Real Workspace',
+      logicalKey: 'acme\0converge\0real-cell\0us',
+    };
+    useSessionStore.setState({
+      pairedCells: [existingCell],
+      activeCellUrl: existingCell.apiBaseUrl,
+      principalId: 'alice',
+    });
+    useSessionStore.getState().enterDemoMode(qc);
+    expect(useSessionStore.getState().demoMode).toBe(true);
+    expect(useSessionStore.getState().activeCellUrl).toBe(DEMO_CONVERGE_CELL.apiBaseUrl);
+
+    useSessionStore.getState().exitDemoMode(qc);
+    expect(useSessionStore.getState().demoMode).toBe(false);
+    expect(useSessionStore.getState().pairedCells).toEqual([existingCell]);
+    expect(useSessionStore.getState().activeCellUrl).toBe(existingCell.apiBaseUrl);
+    expect(useSessionStore.getState().principalId).toBe('alice');
   });
 
   it('app.config.ts accepts REMOTE_MODE_A_CALLBACK_HOST for Mode A universal links', () => {

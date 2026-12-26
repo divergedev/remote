@@ -68,6 +68,9 @@ function getOrCreateDeviceId(): Promise<string> {
 }
 
 function registerTokenForCell(cell: CellConfig, pushToken: string): Promise<void> {
+  if (useSessionStore.getState().demoMode || cell.apiBaseUrl.endsWith('.invalid')) {
+    return Promise.resolve();
+  }
   const trimmed = pushToken.trim();
   const cellUrl = cell.apiBaseUrl;
   if (!trimmed || unregisteringCells.has(cellUrl)) {
@@ -124,7 +127,11 @@ export async function unregisterPushDeviceForCell(
   cell: CellConfig,
   timeoutMs: number = UNREGISTER_TIMEOUT_MS,
 ): Promise<void> {
-  if ((cell.plane ?? 'converge').trim().toLowerCase() !== 'converge') {
+  if (
+    (cell.plane ?? 'converge').trim().toLowerCase() !== 'converge' ||
+    useSessionStore.getState().demoMode ||
+    cell.apiBaseUrl.endsWith('.invalid')
+  ) {
     return;
   }
   const cellUrl = cell.apiBaseUrl;

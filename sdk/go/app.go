@@ -241,6 +241,22 @@ func (a *ModuleApp) handleManifest(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+var validSlotStates = map[string]bool{
+	"queued":        true,
+	"running":       true,
+	"waiting_human": true,
+	"paused":        true,
+	"failed":        true,
+	"succeeded":     true,
+}
+
+var reservedRouterKeys = map[string]bool{
+	"pluginId": true,
+	"path":     true,
+	"screen":   true,
+	"params":   true,
+}
+
 func (a *ModuleApp) handleSlot(w http.ResponseWriter, r *http.Request) {
 	var req SlotRequest
 	if st, eb := decodeBoundedJSON(w, r, &req); eb != nil {
@@ -252,8 +268,17 @@ func (a *ModuleApp) handleSlot(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, http.StatusUnauthorized, ErrorBody{Code: "UNAUTHENTICATED", Message: err.Error()})
 		return
 	}
+	if req.Context.State != "" && !validSlotStates[req.Context.State] {
+		WriteJSON(w, http.StatusBadRequest, ErrorBody{Code: "INVALID_ARGUMENT", Message: "Invalid SlotContext.state."})
+		return
+	}
 	if a.cfg.OnSlot == nil {
-		WriteJSON(w, http.StatusOK, ViewResponse{Empty: true, Blocks: []any{}})
+		WriteJSON(w, http.StatusOK, ViewResponse{
+			Title:       "",
+			GeneratedAt: a.Now().Format(time.RFC3339),
+			Empty:       true,
+			Blocks:      []any{},
+		})
 		return
 	}
 	view, err := a.cfg.OnSlot(r.Context(), caller, req)
@@ -263,6 +288,9 @@ func (a *ModuleApp) handleSlot(w http.ResponseWriter, r *http.Request) {
 	}
 	if view.Blocks == nil {
 		view.Blocks = []any{}
+	}
+	if view.GeneratedAt == "" {
+		view.GeneratedAt = a.Now().Format(time.RFC3339)
 	}
 	WriteJSON(w, http.StatusOK, view)
 }
@@ -278,6 +306,16 @@ func (a *ModuleApp) handleScreen(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, http.StatusUnauthorized, ErrorBody{Code: "UNAUTHENTICATED", Message: err.Error()})
 		return
 	}
+	if len(req.Params) > 16 {
+		WriteJSON(w, http.StatusBadRequest, ErrorBody{Code: "INVALID_ARGUMENT", Message: "ScreenRequest.params exceeds maxProperties 16."})
+		return
+	}
+	for k := range req.Params {
+		if reservedRouterKeys[k] {
+			WriteJSON(w, http.StatusBadRequest, ErrorBody{Code: "INVALID_ARGUMENT", Message: fmt.Sprintf("Reserved router key %q is not allowed in params.", k)})
+			return
+		}
+	}
 	if a.cfg.OnScreen == nil {
 		WriteJSON(w, http.StatusNotFound, ErrorBody{Code: "NOT_FOUND", Message: "Unknown screenId."})
 		return
@@ -289,6 +327,9 @@ func (a *ModuleApp) handleScreen(w http.ResponseWriter, r *http.Request) {
 	}
 	if view.Blocks == nil {
 		view.Blocks = []any{}
+	}
+	if view.GeneratedAt == "" {
+		view.GeneratedAt = a.Now().Format(time.RFC3339)
 	}
 	WriteJSON(w, http.StatusOK, view)
 }

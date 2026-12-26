@@ -16,7 +16,7 @@ from .types import ActionRequest, Caller
 EXTENDED_BIDI_CONTROL_RE = re.compile(
     r"[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]"
 )
-DEFAULT_VIEW_ETAG_TTL = timedelta(minutes=30)
+DEFAULT_VIEW_ETAG_TTL = timedelta(minutes=15)
 
 
 class ViewVerificationError(Exception):

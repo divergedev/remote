@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
+import { useSessionStore } from '@divergedev/remote-core';
 import { computeDisplayedConfirmHash } from './confirm-hash';
 import { ModuleApiError } from './client';
 import {
   MODULE_CONTRACT_VERSION,
+  type ActionItem,
   type ActionRequest,
   type ActionResponse,
   type ManifestResponse,
@@ -23,11 +25,21 @@ const demoState: DemoBudgetState = {
   version: 1,
 };
 
+let lastDemoNonce = -1;
+
 export function resetDemoModuleState(): void {
   demoState.limitUsd = 25.0;
   demoState.spentUsd = 11.4;
   demoState.frozen = false;
   demoState.version = 1;
+}
+
+function syncDemoSessionNonce(): void {
+  const cur = useSessionStore.getState().demoSessionNonce;
+  if (cur !== lastDemoNonce) {
+    lastDemoNonce = cur;
+    resetDemoModuleState();
+  }
 }
 
 function demoEtag(): string {
@@ -42,17 +54,17 @@ function demoView(runId = 'demo-run-42'): ViewResponse {
     ? `Re-enables offline demo spend and updates cap for ${runId} (current cap: $${demoState.limitUsd.toFixed(2)}).`
     : `Updates offline demo spend cap for ${runId} (current cap: $${demoState.limitUsd.toFixed(2)}).`;
 
-  const actions = [
+  const actions: ActionItem[] = [
     {
       id: 'adjust_budget_cap',
       label: demoState.frozen ? 'Unfreeze & Adjust Cap' : 'Adjust Task Budget Cap',
-      tone: 'neutral' as const,
+      tone: 'neutral',
       target: {
-        type: 'mutate' as const,
+        type: 'mutate',
         actionId: 'adjust_budget_cap',
-        actionClass: 'operate' as const,
+        actionClass: 'operate',
         params: { runId },
-        confirm: 'slide_with_reason' as const,
+        confirm: 'slide_with_reason',
         confirmTitle: adjustTitle,
         confirmSummary: adjustSummary,
         reasonPlaceholder: 'Reason for demo cap change',
@@ -62,7 +74,7 @@ function demoView(runId = 'demo-run-42'): ViewResponse {
           {
             name: 'new_limit_usd',
             label: 'New Limit (USD)',
-            type: 'number' as const,
+            type: 'number',
             required: true,
             placeholder: '40.00',
           },
@@ -75,19 +87,19 @@ function demoView(runId = 'demo-run-42'): ViewResponse {
     actions.push({
       id: 'freeze_budget',
       label: 'Freeze Task Budget',
-      tone: 'danger' as never,
+      tone: 'danger',
       target: {
-        type: 'mutate' as const,
+        type: 'mutate',
         actionId: 'freeze_budget',
-        actionClass: 'emergency_stop' as never,
+        actionClass: 'emergency_stop',
         params: { runId },
-        confirm: 'slide_with_reason' as const,
+        confirm: 'slide_with_reason',
         confirmTitle: 'Freeze demo budget?',
         confirmSummary: `Halts further offline demo spend for ${runId} (cap: $${demoState.limitUsd.toFixed(2)}).`,
         reasonPlaceholder: 'Why are you freezing this run?',
         requireFreshAuthMinutes: 15,
         requirePasskeyAmr: true,
-      } as never,
+      },
     });
   }
 
@@ -151,6 +163,7 @@ function demoView(runId = 'demo-run-42'): ViewResponse {
 }
 
 export function getDemoManifest(): ManifestResponse {
+  syncDemoSessionNonce();
   return {
     contractVersion: MODULE_CONTRACT_VERSION,
     moduleId: 'demo-spend',
@@ -165,10 +178,12 @@ export function getDemoManifest(): ManifestResponse {
 }
 
 export function getDemoSlot(runId?: string): ViewResponse {
+  syncDemoSessionNonce();
   return demoView(runId || 'demo-run-42');
 }
 
 export function getDemoScreen(screenId: string, params?: Record<string, string>): ViewResponse {
+  syncDemoSessionNonce();
   if (screenId !== 'overview') {
     throw new ModuleApiError(404, { code: 'NOT_FOUND', message: `Unknown demo screen "${screenId}".` });
   }
@@ -176,6 +191,7 @@ export function getDemoScreen(screenId: string, params?: Record<string, string>)
 }
 
 export function invokeDemoAction(req: Omit<ActionRequest, 'client'>): ActionResponse {
+  syncDemoSessionNonce();
   const runId = req.params?.runId || 'demo-run-42';
   if (req.expectedViewEtag !== demoEtag()) {
     throw new ModuleApiError(409, { code: 'VIEW_STALE', message: 'Demo view state changed; refresh first.' });

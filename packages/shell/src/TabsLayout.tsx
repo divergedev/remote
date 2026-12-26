@@ -116,11 +116,15 @@ export function TabsLayout() {
   const { data: identity } = useCallerIdentity();
   const [qrOpen, setQrOpen] = useState(false);
 
-  const navItems = registry.getTabs({
+  const allNavItems = registry.getTabs({
     activeCell,
     pairedCells,
     isWeb: Platform.OS === 'web',
   });
+  const navItems = useMemo(
+    () => (demoMode ? allNavItems.filter((t) => t.pluginId === 'ext') : allNavItems),
+    [allNavItems, demoMode],
+  );
   const mobileTabs = useMemo(() => selectMobileTabs(navItems), [navItems]);
   const sessionBanners = registry.getSessionBanners();
 
@@ -207,14 +211,16 @@ export function TabsLayout() {
               }}
               style={[styles.connectBtn, { borderColor: theme.warn, backgroundColor: theme.warnBg }]}
             >
-              <Text style={[styles.connectBtnText, { color: theme.warnText }]}>DEMO · Exit</Text>
+              <Text numberOfLines={1} style={[styles.connectBtnText, { color: theme.warnText }]}>
+                DEMO · Exit
+              </Text>
             </Pressable>
           ) : null}
         </View>
         {isWide ? (
           <View style={styles.headerRight}>
             <PluginSlots slot="header.actions" />
-            {Platform.OS === 'web' ? (
+            {Platform.OS === 'web' && !demoMode ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Connect Phone"

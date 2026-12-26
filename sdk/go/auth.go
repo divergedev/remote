@@ -262,6 +262,12 @@ func NewOIDCVerifier(cfg OIDCConfig) (*OIDCVerifier, error) {
 				return errors.New("redirects disabled for OIDC discovery/JWKS")
 			},
 		}
+	} else if hc.CheckRedirect == nil {
+		cp := *hc
+		cp.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+			return errors.New("redirects disabled for OIDC discovery/JWKS")
+		}
+		hc = &cp
 	}
 	nowFn := cfg.Now
 	if nowFn == nil {
@@ -296,6 +302,7 @@ func (v *OIDCVerifier) fetchBoundedJSON(ctx context.Context, targetURL string, o
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := v.client.Do(req)
 	if err != nil {
 		return err
@@ -303,6 +310,9 @@ func (v *OIDCVerifier) fetchBoundedJSON(ctx context.Context, targetURL string, o
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("OIDC fetch %s returned HTTP %d", targetURL, resp.StatusCode)
+	}
+	if strings.TrimSpace(resp.Header.Get("Content-Encoding")) != "" {
+		return errors.New("OIDC discovery/JWKS Content-Encoding rejected")
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, MaxBodyBytes+1))
 	if err != nil {
@@ -352,8 +362,8 @@ func (v *OIDCVerifier) refreshJWKS(ctx context.Context, force bool) error {
 		if err := v.fetchBoundedJSON(ctx, v.issuer+"/.well-known/openid-configuration", &disc); err != nil {
 			return err
 		}
-		if disc.Issuer != "" && strings.TrimRight(disc.Issuer, "/") != v.issuer {
-			return fmt.Errorf("OIDC discovery issuer mismatch: got %q, want %q", disc.Issuer, v.issuer)
+		if strings.TrimSpace(disc.Issuer) == "" || strings.TrimRight(strings.TrimSpace(disc.Issuer), "/") != v.issuer {
+			return fmt.Errorf("OIDC discovery issuer missing or mismatch: got %q, want %q", disc.Issuer, v.issuer)
 		}
 		if _, err := validateIssuerOrJWKSURL(disc.JWKSURI); err != nil {
 			return err
@@ -367,6 +377,9 @@ func (v *OIDCVerifier) refreshJWKS(ctx context.Context, force bool) error {
 	}
 	parsed := make(map[string]any, len(doc.Keys))
 	for _, k := range doc.Keys {
+		if strings.TrimSpace(k.Kid) == "" {
+			continue
+		}
 		if k.Use != "" && k.Use != "sig" {
 			continue
 		}
@@ -374,14 +387,14 @@ func (v *OIDCVerifier) refreshJWKS(ctx context.Context, force bool) error {
 		case "RSA":
 			nBytes, errN := base64.RawURLEncoding.DecodeString(k.N)
 			eBytes, errE := base64.RawURLEncoding.DecodeString(k.E)
-			if errN != nil || errE != nil || len(nBytes) == 0 || len(eBytes) == 0 {
+			if errN != nil || errE != nil || len(nBytes) < 256 || len(eBytes) == 0 || len(eBytes) > 4 {
 				continue
 			}
 			var eInt int
 			for _, b := range eBytes {
 				eInt = (eInt << 8) | int(b)
 			}
-			if eInt <= 1 {
+			if eInt < 3 || eInt%2 == 0 {
 				continue
 			}
 			parsed[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(nBytes), E: eInt}
@@ -391,13 +404,18 @@ func (v *OIDCVerifier) refreshJWKS(ctx context.Context, force bool) error {
 			}
 			xBytes, errX := base64.RawURLEncoding.DecodeString(k.X)
 			yBytes, errY := base64.RawURLEncoding.DecodeString(k.Y)
-			if errX != nil || errY != nil {
+			if errX != nil || errY != nil || len(xBytes) == 0 || len(yBytes) == 0 {
+				continue
+			}
+			x := new(big.Int).SetBytes(xBytes)
+			y := new(big.Int).SetBytes(yBytes)
+			if !elliptic.P256().IsOnCurve(x, y) {
 				continue
 			}
 			parsed[k.Kid] = &ecdsa.PublicKey{
 				Curve: elliptic.P256(),
-				X:     new(big.Int).SetBytes(xBytes),
-				Y:     new(big.Int).SetBytes(yBytes),
+				X:     x,
+				Y:     y,
 			}
 		}
 	}

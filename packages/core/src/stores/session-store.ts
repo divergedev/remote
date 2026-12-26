@@ -70,6 +70,13 @@ function checkCellConflict(existing: CellConfig[], candidate: CellConfig): strin
   return null;
 }
 
+export interface PreDemoSnapshot {
+  pairedCells: CellConfig[];
+  activeCellUrl: string | null;
+  principalId: string | null;
+  moduleAuthStatus: Record<string, ModuleAuthStatus>;
+}
+
 export interface SessionState {
   pairedCells: CellConfig[];
   activeCellUrl: string | null;
@@ -79,6 +86,8 @@ export interface SessionState {
   privacyVeilVisible: boolean;
   biometricLocked: boolean;
   demoMode: boolean;
+  demoSessionNonce: number;
+  preDemoSnapshot: PreDemoSnapshot | null;
   lastBackgroundedAt: number | null;
   contextNotice: string | null;
   lastError: ParsedConvergeError | null;
@@ -122,6 +131,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   privacyVeilVisible: false,
   biometricLocked: false,
   demoMode: false,
+  demoSessionNonce: 0,
+  preDemoSnapshot: null,
   lastBackgroundedAt: null,
   contextNotice: null,
   lastError: null,
@@ -326,13 +337,22 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     useUIStore.getState().resetTransientState();
     set((s) => ({
       demoMode: true,
+      demoSessionNonce: s.demoSessionNonce + 1,
+      preDemoSnapshot: s.demoMode
+        ? s.preDemoSnapshot
+        : {
+            pairedCells: s.pairedCells,
+            activeCellUrl: s.activeCellUrl,
+            principalId: s.principalId,
+            moduleAuthStatus: cloneMap(s.moduleAuthStatus),
+          },
       pairedCells: [DEMO_CONVERGE_CELL, DEMO_MODULE_CELL],
       activeCellUrl: DEMO_CONVERGE_CELL.apiBaseUrl,
       principalId: 'demo-reviewer',
       sessionEpoch: s.sessionEpoch + 1,
       cellsRevision: s.cellsRevision + 1,
       lastError: null,
-      contextNotice: 'Entered offline Demo Mode (zero network calls).',
+      contextNotice: 'Entered offline Demo Mode (zero network calls; paired cells preserved).',
       errorsByKey: emptyMap<ParsedConvergeError>(),
       moduleAuthStatus: { [DEMO_MODULE_CELL.logicalKey!]: 'connected' },
     }));
@@ -342,18 +362,23 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     void queryClient.cancelQueries();
     queryClient.clear();
     useUIStore.getState().resetTransientState();
-    set((s) => ({
-      demoMode: false,
-      pairedCells: [],
-      activeCellUrl: null,
-      principalId: null,
-      sessionEpoch: s.sessionEpoch + 1,
-      cellsRevision: s.cellsRevision + 1,
-      lastError: null,
-      contextNotice: 'Exited Demo Mode.',
-      errorsByKey: emptyMap<ParsedConvergeError>(),
-      moduleAuthStatus: emptyMap<ModuleAuthStatus>(),
-    }));
+    set((s) => {
+      const snap = s.preDemoSnapshot;
+      return {
+        demoMode: false,
+        demoSessionNonce: s.demoSessionNonce + 1,
+        preDemoSnapshot: null,
+        pairedCells: snap ? snap.pairedCells : [],
+        activeCellUrl: snap ? snap.activeCellUrl : null,
+        principalId: snap ? snap.principalId : null,
+        sessionEpoch: s.sessionEpoch + 1,
+        cellsRevision: s.cellsRevision + 1,
+        lastError: null,
+        contextNotice: snap && snap.pairedCells.length > 0 ? 'Exited Demo Mode; paired cells restored.' : 'Exited Demo Mode.',
+        errorsByKey: emptyMap<ParsedConvergeError>(),
+        moduleAuthStatus: snap ? cloneMap(snap.moduleAuthStatus) : emptyMap<ModuleAuthStatus>(),
+      };
+    });
   },
 
   setContextNotice(msg) {

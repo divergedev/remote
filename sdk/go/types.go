@@ -18,8 +18,8 @@ const (
 	MaxBodyBytes = 64 * 1024
 	// DefaultProxyMaxSkew is the ±60s clock skew bound on proxy HMAC assertions.
 	DefaultProxyMaxSkew = 60 * time.Second
-	// DefaultViewETagTTL is the lifetime of minted viewEtag tokens.
-	DefaultViewETagTTL = 30 * time.Minute
+	// DefaultViewETagTTL is the lifetime of minted viewEtag tokens (v2.2 §3.3 <= 15m).
+	DefaultViewETagTTL = 15 * time.Minute
 
 	// Canonical proxy HMAC assertion headers set by a Converge Web BFF / Envoy /ext/* proxy.
 	HeaderModuleID  = "X-Remote-Module-Id"
@@ -56,9 +56,9 @@ type Caller struct {
 
 // ClientInfo describes the calling Remote client.
 type ClientInfo struct {
-	Platform   string `json:"platform,omitempty"`
-	AppVersion string `json:"appVersion,omitempty"`
-	Locale     string `json:"locale,omitempty"`
+	RemoteVersion string   `json:"remoteVersion"`
+	Platform      string   `json:"platform"`
+	BlockTypes    []string `json:"blockTypes,omitempty"`
 }
 
 // ManifestRequest is the body of POST /v1alpha1/manifest.
@@ -115,9 +115,9 @@ type ScreenRequest struct {
 
 // ViewResponse is returned by POST /v1alpha1/slot and POST /v1alpha1/screen.
 type ViewResponse struct {
-	Title               string `json:"title,omitempty"`
+	Title               string `json:"title"`
 	Subtitle            string `json:"subtitle,omitempty"`
-	GeneratedAt         string `json:"generatedAt,omitempty"`
+	GeneratedAt         string `json:"generatedAt"`
 	RefreshAfterSeconds int    `json:"refreshAfterSeconds,omitempty"`
 	ViewETag            string `json:"viewEtag,omitempty"`
 	Empty               bool   `json:"empty,omitempty"`
@@ -184,23 +184,77 @@ type FilterOption struct {
 	Value string `json:"value"`
 }
 
-// KVItem represents a key/value pair in a kv_list block.
-type KVItem struct {
+// NonMutateTarget is implemented strictly by read/navigation targets so
+// ItemListRow.OnTap cannot accept a mutating target at compile time.
+type NonMutateTarget interface {
+	isNonMutateTarget()
+}
+
+// OpenLinkTarget opens an allowlisted external HTTPS URL.
+type OpenLinkTarget struct {
+	Type string `json:"type"` // "open_link"
+	URL  string `json:"url"`
+}
+
+func (OpenLinkTarget) isNonMutateTarget() {}
+
+// NavigateTarget navigates to another screen within the same module.
+type NavigateTarget struct {
+	Type     string            `json:"type"` // "navigate"
+	ScreenID string            `json:"screenId"`
+	Params   map[string]string `json:"params,omitempty"`
+}
+
+func (NavigateTarget) isNonMutateTarget() {}
+
+// OpenCoreTarget deep-links back into a core Converge screen.
+type OpenCoreTarget struct {
+	Type   string `json:"type"` // "open_core"
+	Kind   string `json:"kind"` // run | mission | inbox | ops
+	ID     string `json:"id,omitempty"`
+	CellID string `json:"cellId,omitempty"`
+}
+
+func (OpenCoreTarget) isNonMutateTarget() {}
+
+// MutateTarget represents a server-validated mutating action target.
+type MutateTarget struct {
+	Type                    string            `json:"type"` // "mutate"
+	ActionID                string            `json:"actionId"`
+	ActionClass             string            `json:"actionClass,omitempty"` // approval | emergency_stop | operate
+	Params                  map[string]string `json:"params,omitempty"`
+	Confirm                 string            `json:"confirm"` // slide | slide_with_reason
+	ConfirmTitle            string            `json:"confirmTitle"`
+	ConfirmSummary          string            `json:"confirmSummary"`
+	ReasonPlaceholder       string            `json:"reasonPlaceholder,omitempty"`
+	Inputs                  []ActionInput     `json:"inputs,omitempty"`
+	RequireFreshAuthMinutes int               `json:"requireFreshAuthMinutes,omitempty"`
+	RequirePasskeyAMR       bool              `json:"requirePasskeyAmr,omitempty"`
+}
+
+// KvPair represents a key/value pair in a kv_list block.
+type KvPair struct {
 	Key      string `json:"key"`
 	Value    string `json:"value"`
 	Tone     string `json:"tone,omitempty"`
 	Copyable bool   `json:"copyable,omitempty"`
 }
 
-// ListItem represents a row in an item_list block.
-type ListItem struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Subtitle string `json:"subtitle,omitempty"`
-	Badge    string `json:"badge,omitempty"`
-	Tone     string `json:"tone,omitempty"`
-	OnTap    any    `json:"onTap,omitempty"`
+// KVItem aliases KvPair for callers using the earlier SDK name.
+type KVItem = KvPair
+
+// ItemListRow represents a row in an item_list block.
+type ItemListRow struct {
+	ID       string          `json:"id"`
+	Title    string          `json:"title"`
+	Subtitle string          `json:"subtitle,omitempty"`
+	Badge    string          `json:"badge,omitempty"`
+	Tone     string          `json:"tone,omitempty"`
+	OnTap    NonMutateTarget `json:"onTap,omitempty"`
 }
+
+// ListItem aliases ItemListRow for callers using the earlier SDK name.
+type ListItem = ItemListRow
 
 // TableColumn defines a table column.
 type TableColumn struct {
@@ -209,14 +263,23 @@ type TableColumn struct {
 	Align string `json:"align,omitempty"`
 }
 
+// TableRow represents a single row in a table block.
+type TableRow struct {
+	ID    string            `json:"id"`
+	Cells map[string]string `json:"cells"`
+}
+
 // ActionInput describes an input parameter inside a mutate action target.
 type ActionInput struct {
-	Name        string         `json:"name"`
-	Label       string         `json:"label"`
-	Type        string         `json:"type"`
-	Required    bool           `json:"required,omitempty"`
-	Placeholder string         `json:"placeholder,omitempty"`
-	Options     []FilterOption `json:"options,omitempty"`
+	Name         string         `json:"name"`
+	Label        string         `json:"label"`
+	Type         string         `json:"type"`
+	Required     bool           `json:"required,omitempty"`
+	DefaultValue string         `json:"defaultValue,omitempty"`
+	Placeholder  string         `json:"placeholder,omitempty"`
+	Min          *float64       `json:"min,omitempty"`
+	Max          *float64       `json:"max,omitempty"`
+	Options      []FilterOption `json:"options,omitempty"`
 }
 
 // ActionItem represents an interactive button in an actions block.
@@ -233,7 +296,7 @@ type AlertBlock struct {
 	Type  string `json:"type"` // "alert"
 	Tone  string `json:"tone"`
 	Title string `json:"title"`
-	Body  string `json:"body,omitempty"`
+	Body  string `json:"body"`
 }
 
 // MetricsBlock renders up to 6 KPI tiles.
@@ -268,28 +331,28 @@ type KVListBlock struct {
 	ID      string   `json:"id,omitempty"`
 	Type    string   `json:"type"` // "kv_list"
 	Heading string   `json:"heading,omitempty"`
-	Items   []KVItem `json:"items"`
+	Pairs   []KvPair `json:"pairs"`
 }
 
 // ItemListBlock renders up to 50 rows with optional truncation metadata.
 type ItemListBlock struct {
-	ID         string     `json:"id,omitempty"`
-	Type       string     `json:"type"` // "item_list"
-	Heading    string     `json:"heading,omitempty"`
-	Items      []ListItem `json:"items"`
-	Truncated  bool       `json:"truncated,omitempty"`
-	TotalCount int        `json:"totalCount,omitempty"`
+	ID         string        `json:"id,omitempty"`
+	Type       string        `json:"type"` // "item_list"
+	Heading    string        `json:"heading,omitempty"`
+	Rows       []ItemListRow `json:"rows"`
+	Truncated  bool          `json:"truncated,omitempty"`
+	TotalCount int           `json:"totalCount,omitempty"`
 }
 
 // TableBlock renders up to 6 columns x 50 rows.
 type TableBlock struct {
-	ID         string              `json:"id,omitempty"`
-	Type       string              `json:"type"` // "table"
-	Heading    string              `json:"heading,omitempty"`
-	Columns    []TableColumn       `json:"columns"`
-	Rows       []map[string]string `json:"rows"`
-	Truncated  bool                `json:"truncated,omitempty"`
-	TotalCount int                 `json:"totalCount,omitempty"`
+	ID         string        `json:"id,omitempty"`
+	Type       string        `json:"type"` // "table"
+	Heading    string        `json:"heading,omitempty"`
+	Columns    []TableColumn `json:"columns"`
+	Rows       []TableRow    `json:"rows"`
+	Truncated  bool          `json:"truncated,omitempty"`
+	TotalCount int           `json:"totalCount,omitempty"`
 }
 
 // LogSnippetBlock renders up to 200 lines of monospace log output.
