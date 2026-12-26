@@ -1,9 +1,10 @@
 import React from 'react';
 import { create } from '@bufbuild/protobuf';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { ExplainAutoMergeCard } from '@divergedev/remote-plugin-converge/components/ExplainAutoMergeCard';
 import { ReadinessCard } from '@divergedev/remote-plugin-converge/components/ReadinessCard';
+import * as convergeQueries from '@divergedev/remote-plugin-converge/api/queries';
 import {
   GetRunAutoMergeExplanationResponseSchema,
   RepoReadinessItemSchema,
@@ -107,5 +108,51 @@ describe('Trust Ladder & ExplainAutoMerge UI', () => {
     expect(getByText('PASS')).toBeTruthy();
     expect(getByText('FAIL')).toBeTruthy();
     expect(getByText(/Request human review before merge/)).toBeTruthy();
+  });
+
+  it('reuses remediation runId across failed retries and rotates after success', async () => {
+    const submitMock = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('network blip'))
+      .mockResolvedValueOnce({ workflowId: 'wf-rem-1' })
+      .mockResolvedValueOnce({ workflowId: 'wf-rem-2' });
+    const spy = jest.spyOn(convergeQueries, 'useSubmitWorkOrder').mockReturnValue({
+      isPending: false,
+      mutateAsync: submitMock,
+    } as unknown as ReturnType<typeof convergeQueries.useSubmitWorkOrder>);
+
+    const item = create(RepoReadinessItemSchema, {
+      repoPath: 'org/service-c',
+      team: 'platform',
+      dataRegion: 'us',
+      currentStage: 'shadow',
+      recommendedStage: 'shadow',
+      action: 'hold',
+      score: 60,
+      failingGates: ['codeowners_non_compliant'],
+    });
+
+    try {
+      const { getByLabelText } = await renderWithQuery(<ReadinessCard item={item} />);
+      const btn = getByLabelText('Fix blocker: Fix CODEOWNERS');
+
+      await fireEvent.press(btn);
+      await waitFor(() => expect(submitMock).toHaveBeenCalledTimes(1));
+      const firstRunId = submitMock.mock.calls[0][0].runId;
+      expect(typeof firstRunId).toBe('string');
+      expect(firstRunId.length).toBeGreaterThan(0);
+
+      // Retry after failure must reuse the same runId.
+      await fireEvent.press(btn);
+      await waitFor(() => expect(submitMock).toHaveBeenCalledTimes(2));
+      expect(submitMock.mock.calls[1][0].runId).toBe(firstRunId);
+
+      // After success, the next submission rotates to a fresh runId.
+      await fireEvent.press(btn);
+      await waitFor(() => expect(submitMock).toHaveBeenCalledTimes(3));
+      expect(submitMock.mock.calls[2][0].runId).not.toBe(firstRunId);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

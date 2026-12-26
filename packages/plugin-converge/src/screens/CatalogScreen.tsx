@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useCatalogRepos, useLeases, useRepoReadiness } from '../api/queries';
 import { ReadinessCard } from '../components/ReadinessCard';
 import { useUIStore, useTheme } from '@divergedev/remote-core';
@@ -9,7 +9,13 @@ export default function CatalogScreen() {
   const query = useUIStore((s) => s.catalogSearch);
   const setQuery = useUIStore((s) => s.setCatalogSearch);
   const { data: repos = [], isLoading: loadingRepos } = useCatalogRepos(query);
-  const { data: readinessItems = [] } = useRepoReadiness(query);
+  const {
+    data: readinessItems = [],
+    isLoading: loadingReadiness,
+    isError: readinessError,
+    error: readinessErr,
+    refetch: refetchReadiness,
+  } = useRepoReadiness(query);
   const { data: leases = [], isLoading: loadingLeases } = useLeases();
 
   const readinessByRepo = React.useMemo(() => {
@@ -39,6 +45,28 @@ export default function CatalogScreen() {
       />
 
       <Text style={[styles.sectionTitle, { color: theme.text }]}>Repositories</Text>
+      {readinessError ? (
+        <View
+          accessibilityRole="alert"
+          style={[
+            styles.card,
+            { borderColor: theme.danger, backgroundColor: theme.dangerBg, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+          ]}
+        >
+          <Text style={{ color: theme.dangerText, fontSize: 13, flex: 1 }}>
+            Readiness scorecards unavailable:{' '}
+            {readinessErr instanceof Error ? readinessErr.message : 'Request failed.'}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Retry readiness scorecards"
+            onPress={() => void refetchReadiness()}
+            style={{ borderWidth: 1, borderColor: theme.danger, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 }}
+          >
+            <Text style={{ color: theme.dangerText, fontSize: 12, fontWeight: '700' }}>Retry</Text>
+          </Pressable>
+        </View>
+      ) : null}
       {loadingRepos ? (
         <ActivityIndicator color={theme.primary} />
       ) : repos.length === 0 ? (
@@ -55,7 +83,15 @@ export default function CatalogScreen() {
               <Text style={{ color: theme.textMuted, fontSize: 12 }}>
                 Team: {r.team || '—'} · Region: {r.dataRegion || '—'} · Max tier: {r.maxTier}
               </Text>
-              {readiness ? <ReadinessCard item={readiness} /> : null}
+              {loadingReadiness ? (
+                <ActivityIndicator size="small" color={theme.primary} />
+              ) : readiness ? (
+                <ReadinessCard item={readiness} />
+              ) : !readinessError ? (
+                <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                  No readiness scorecard available yet.
+                </Text>
+              ) : null}
             </View>
           );
         })

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SlideToConfirm, useTheme } from '@divergedev/remote-core';
 import { AutonomyTier, Priority } from '../gen/converge/v1/converge_pb';
@@ -6,7 +6,11 @@ import {
   AutonomyAction,
   type RepoReadinessItem,
 } from '../gen/converge/v1/studio_pb';
-import { useApplyRepoAutonomyAction, useSubmitWorkOrder } from '../api/queries';
+import {
+  generateWorkOrderRunId,
+  useApplyRepoAutonomyAction,
+  useSubmitWorkOrder,
+} from '../api/queries';
 
 interface RemediationTemplate {
   label: string;
@@ -60,6 +64,7 @@ export function ReadinessCard({ item }: ReadinessCardProps) {
   const applyAction = useApplyRepoAutonomyAction();
   const submitWorkOrder = useSubmitWorkOrder();
   const [statusMsg, setStatusMsg] = useState('');
+  const remediationAttemptRef = useRef<{ payloadKey: string; runId: string } | null>(null);
 
   const cal = item.calibration;
   const stage = stageLabel(item.currentStage);
@@ -104,23 +109,38 @@ export function ReadinessCard({ item }: ReadinessCardProps) {
 
   const handleRemediate = async (tpl: RemediationTemplate) => {
     setStatusMsg('');
+    const payload = {
+      repoPath: item.repoPath,
+      team: item.team,
+      tenantId: item.tenantId,
+      dataRegion: item.dataRegion,
+      tier: AutonomyTier.AUTONOMY_TIER_1_SCOPED,
+      priority: Priority.P2_PRODUCT,
+      intentSummary: tpl.intentSummary,
+      sourceRef: `readiness:${remediationGate ?? 'gate'}`,
+      command: tpl.command,
+      codemodOnly: true,
+      allowAutoMerge: false,
+      driver: '',
+      model: '',
+      budgetCentsUsd: 0,
+    };
+    const payloadKey = `${item.repoPath}|${remediationGate ?? ''}|${tpl.command}|${tpl.intentSummary}`;
+    if (
+      !remediationAttemptRef.current ||
+      remediationAttemptRef.current.payloadKey !== payloadKey
+    ) {
+      remediationAttemptRef.current = {
+        payloadKey,
+        runId: generateWorkOrderRunId(),
+      };
+    }
     try {
       await submitWorkOrder.mutateAsync({
-        repoPath: item.repoPath,
-        team: item.team,
-        tenantId: item.tenantId,
-        dataRegion: item.dataRegion,
-        tier: AutonomyTier.AUTONOMY_TIER_1_SCOPED,
-        priority: Priority.P2_PRODUCT,
-        intentSummary: tpl.intentSummary,
-        sourceRef: `readiness:${remediationGate ?? 'gate'}`,
-        command: tpl.command,
-        codemodOnly: true,
-        allowAutoMerge: false,
-        driver: '',
-        model: '',
-        budgetCentsUsd: 0,
+        runId: remediationAttemptRef.current.runId,
+        ...payload,
       });
+      remediationAttemptRef.current = null;
       setStatusMsg(`Submitted remediation task: ${tpl.label}`);
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : 'Remediation failed.');
