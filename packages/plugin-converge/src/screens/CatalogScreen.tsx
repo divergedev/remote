@@ -1,15 +1,24 @@
 import React from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useCatalogRepos, useLeases } from '../api/queries';
-import { useUIStore } from '@divergedev/remote-core';
-import { useTheme } from '@divergedev/remote-core';
+import { useCatalogRepos, useLeases, useRepoReadiness } from '../api/queries';
+import { ReadinessCard } from '../components/ReadinessCard';
+import { useUIStore, useTheme } from '@divergedev/remote-core';
 
 export default function CatalogScreen() {
   const theme = useTheme();
   const query = useUIStore((s) => s.catalogSearch);
   const setQuery = useUIStore((s) => s.setCatalogSearch);
   const { data: repos = [], isLoading: loadingRepos } = useCatalogRepos(query);
+  const { data: readinessItems = [] } = useRepoReadiness(query);
   const { data: leases = [], isLoading: loadingLeases } = useLeases();
+
+  const readinessByRepo = React.useMemo(() => {
+    const map = new Map<string, (typeof readinessItems)[number]>();
+    for (const item of readinessItems) {
+      map.set(item.repoPath.toLowerCase(), item);
+    }
+    return map;
+  }, [readinessItems]);
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -35,17 +44,21 @@ export default function CatalogScreen() {
       ) : repos.length === 0 ? (
         <Text style={{ color: theme.textMuted, fontSize: 13 }}>No matching repositories.</Text>
       ) : (
-        repos.map((r) => (
-          <View
-            key={r.repoPath}
-            style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
-          >
-            <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>{r.repoPath}</Text>
-            <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-              Team: {r.team || '—'} · Region: {r.dataRegion || '—'} · Max tier: {r.maxTier}
-            </Text>
-          </View>
-        ))
+        repos.map((r) => {
+          const readiness = readinessByRepo.get(r.repoPath.toLowerCase());
+          return (
+            <View
+              key={r.repoPath}
+              style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            >
+              <Text style={{ color: theme.text, fontWeight: '700', fontSize: 14 }}>{r.repoPath}</Text>
+              <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                Team: {r.team || '—'} · Region: {r.dataRegion || '—'} · Max tier: {r.maxTier}
+              </Text>
+              {readiness ? <ReadinessCard item={readiness} /> : null}
+            </View>
+          );
+        })
       )}
 
       <Text style={[styles.sectionTitle, { color: theme.text }]}>Active Leases</Text>
@@ -89,15 +102,15 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
   },
   card: {
     borderWidth: 1,
-    borderRadius: 10,
-    padding: 12,
+    borderRadius: 12,
+    padding: 14,
     gap: 4,
   },
 });

@@ -24,7 +24,11 @@ import {
   type MissionSummary,
 } from '../gen/converge/v1/mission_pb';
 import { ConvergeService } from '../gen/converge/v1/service_pb';
-import type { RunArtifact, RunEvent } from '../gen/converge/v1/studio_pb';
+import {
+  AutonomyAction,
+  type RunArtifact,
+  type RunEvent,
+} from '../gen/converge/v1/studio_pb';
 import { useSessionStore } from '@divergedev/remote-core';
 
 export const MOBILE_INITIAL_DIFF_MAX_BYTES = 64 * 1024;
@@ -1192,6 +1196,20 @@ export function useEconomicsRollup(params?: EconomicsRollupParams) {
   });
 }
 
+export function useRepoReadiness(query: string, windowDays = 30) {
+  const client = useConvergeClient();
+  const prefix = useCellQueryKeyPrefix();
+
+  return useQuery({
+    queryKey: ['repo-readiness', ...prefix, query, windowDays],
+    enabled: Boolean(client),
+    queryFn: async () => {
+      const resp = await client!.listRepoReadiness({ query, windowDays });
+      return resp.items ?? [];
+    },
+  });
+}
+
 export interface FailureMemoriesParams {
   repoScope?: string;
   graduationCandidatesOnly?: boolean;
@@ -1241,5 +1259,53 @@ export function useExportComplianceProof() {
         maxRecordsPerDay: params.maxRecordsPerDay ?? 1000,
       });
     },
+  });
+}
+
+export function useRunAutoMergeExplanation(workflowId: string) {
+  const client = useConvergeClient();
+  const prefix = useCellQueryKeyPrefix();
+
+  return useQuery({
+    queryKey: ['run-automerge-explanation', ...prefix, workflowId],
+    enabled: Boolean(client && workflowId),
+    queryFn: async () => client!.getRunAutoMergeExplanation({ workflowId }),
+  });
+}
+
+export interface ApplyRepoAutonomyActionInput {
+  repoPath: string;
+  action: AutonomyAction;
+  targetStage: string;
+  reason: string;
+}
+
+export function useApplyRepoAutonomyAction() {
+  const client = useConvergeClient();
+  const qc = useQueryClient();
+  const onError = useReportMutationError();
+
+  return useMutation({
+    mutationFn: async (input: ApplyRepoAutonomyActionInput) => {
+      if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({
+        repoPath: input.repoPath,
+        targetStage: input.targetStage,
+        reason: input.reason,
+      });
+      return client.applyRepoAutonomyAction({
+        repoPath: input.repoPath,
+        action: input.action,
+        targetStage: input.targetStage,
+        reason: input.reason,
+      });
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['repo-readiness'] }),
+        qc.invalidateQueries({ queryKey: ['catalog'] }),
+      ]);
+    },
+    onError,
   });
 }

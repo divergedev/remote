@@ -25,6 +25,7 @@ import {
   useRedactMissionContent,
   useRunDetail,
   useRunDiff,
+  useRunAutoMergeExplanation,
   useRunEventStream,
   useSteerTask,
   useVerifyAuditChain,
@@ -34,6 +35,7 @@ import { DiffViewer } from '../components/DiffViewer';
 import { EscalateRunDialog } from '../components/EscalateRunDialog';
 import { ExplainAutoMergeCard } from '../components/ExplainAutoMergeCard';
 import { QuickSteerChips } from '../components/QuickSteerChips';
+import { RunAutoMergeExplanationCard } from '../components/RunAutoMergeExplanationCard';
 import { SaveRuleDialog } from '../components/SaveRuleDialog';
 import { SessionErrorBanner } from '@divergedev/remote-core';
 import { SlideToConfirm } from '@divergedev/remote-core';
@@ -79,6 +81,7 @@ export default function RunWorkbenchScreen() {
   const { data: identity } = useCallerIdentity();
   const { data: detail, isLoading } = useRunDetail(workflowId);
   const { data: diff } = useRunDiff(workflowId, loadFullDiff);
+  const { data: autoMergeExplanation } = useRunAutoMergeExplanation(workflowId);
   const { events, connected, reconnect, clearEvents } = useRunEventStream(workflowId);
 
   const abortTask = useAbortTask();
@@ -522,6 +525,10 @@ export default function RunWorkbenchScreen() {
           <Text style={[styles.mono, { color: theme.textMuted }]}>
             Snapshot Head: {detail?.snapshot?.headSha || summary?.headSha || 'n/a'}
           </Text>
+
+          {autoMergeExplanation ? (
+            <RunAutoMergeExplanationCard explanation={autoMergeExplanation} />
+          ) : null}
 
           {auditResult ? (
             <View
