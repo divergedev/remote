@@ -1303,7 +1303,7 @@ export function useApplyRepoAutonomyAction() {
     onSuccess: async () => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['repo-readiness'] }),
-        qc.invalidateQueries({ queryKey: ['catalog'] }),
+        qc.invalidateQueries({ queryKey: ['catalogRepos'] }),
       ]);
     },
     onError,
