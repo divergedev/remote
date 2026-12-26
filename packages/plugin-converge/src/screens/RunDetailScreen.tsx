@@ -24,6 +24,7 @@ import {
   usePromoteCell,
   useRedactMissionContent,
   useRunDetail,
+  useRunAutoMergeExplanation,
   useRunDiff,
   useRunEventStream,
   useSteerTask,
@@ -78,6 +79,7 @@ export default function RunWorkbenchScreen() {
 
   const { data: identity } = useCallerIdentity();
   const { data: detail, isLoading } = useRunDetail(workflowId);
+  const { data: autoMergeExplanation } = useRunAutoMergeExplanation(workflowId);
   const { data: diff } = useRunDiff(workflowId, loadFullDiff);
   const { events, connected, reconnect, clearEvents } = useRunEventStream(workflowId);
 
@@ -436,6 +438,7 @@ export default function RunWorkbenchScreen() {
             gates={fenceRows}
             runState={summary?.state}
             hasServerGates={(detail?.mergeGates ?? []).length > 0}
+            serverExplanation={autoMergeExplanation}
           />
           {fenceRows.map((gate) => (
             <View

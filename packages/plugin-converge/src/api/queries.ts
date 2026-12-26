@@ -24,7 +24,11 @@ import {
   type MissionSummary,
 } from '../gen/converge/v1/mission_pb';
 import { ConvergeService } from '../gen/converge/v1/service_pb';
-import type { RunArtifact, RunEvent } from '../gen/converge/v1/studio_pb';
+import type {
+  AutonomyAction,
+  RunArtifact,
+  RunEvent,
+} from '../gen/converge/v1/studio_pb';
 import { useSessionStore } from '@divergedev/remote-core';
 
 export const MOBILE_INITIAL_DIFF_MAX_BYTES = 64 * 1024;
@@ -1241,5 +1245,70 @@ export function useExportComplianceProof() {
         maxRecordsPerDay: params.maxRecordsPerDay ?? 1000,
       });
     },
+  });
+}
+
+export function useRepoReadiness(query?: string, windowDays = 30) {
+  const client = useConvergeClient();
+  const trimmed = (query ?? '').trim();
+  return useQuery({
+    queryKey: ['converge', 'readiness', trimmed, windowDays],
+    queryFn: async () => {
+      if (!client) {
+        return [];
+      }
+      const resp = await client.listRepoReadiness({ query: trimmed, windowDays });
+      return resp.items ?? [];
+    },
+    enabled: Boolean(client),
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+export interface ApplyAutonomyActionInput {
+  repoPath: string;
+  action: AutonomyAction;
+  targetStage: string;
+  reason?: string;
+}
+
+export function useApplyRepoAutonomyAction() {
+  const client = useConvergeClient();
+  const qc = useQueryClient();
+  const onError = useReportMutationError();
+
+  return useMutation({
+    mutationFn: async (input: ApplyAutonomyActionInput) => {
+      if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({ repoPath: input.repoPath, reason: input.reason });
+      return client.applyRepoAutonomyAction({
+        repoPath: input.repoPath,
+        action: input.action,
+        targetStage: input.targetStage,
+        reason: input.reason ?? '',
+      });
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['converge', 'readiness'] });
+      void qc.invalidateQueries({ queryKey: ['converge', 'catalog'] });
+    },
+    onError,
+  });
+}
+
+export function useRunAutoMergeExplanation(workflowId: string) {
+  const client = useConvergeClient();
+  return useQuery({
+    queryKey: ['converge', 'autoMergeExplanation', workflowId],
+    queryFn: async () => {
+      if (!client || !workflowId) {
+        return undefined;
+      }
+      return client.getRunAutoMergeExplanation({ workflowId });
+    },
+    enabled: Boolean(client) && Boolean(workflowId),
+    staleTime: 15_000,
+    retry: false,
   });
 }
