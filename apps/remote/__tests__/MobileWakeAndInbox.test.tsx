@@ -1,0 +1,417 @@
+import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { RemoteAppProvider, useSessionStore } from '@divergedev/remote-core';
+import {
+  convergePlugin,
+  InboxScreen,
+  useActionInbox,
+  useCallerIdentity,
+  useControlTask,
+  useSteerTask,
+} from '@divergedev/remote-plugin-converge';
+import {
+  divergePlugin,
+  DivergeEnvDetailScreen,
+  DivergeRunLinkSlot,
+  useDeleteEnvironment,
+  useDivergeAgentTasks,
+  useDivergeCostSummary,
+  useDivergeEnvLogStream,
+  useDivergeEnvironment,
+  useDivergeEnvironments,
+  useDivergeHookJobs,
+  useDivergePreviewGroups,
+  useExtendEnvironmentTTL,
+  useRetryDivergeHook,
+  useWakeEnvironment,
+} from '@divergedev/remote-plugin-diverge';
+
+const mockPush = jest.fn();
+
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: mockPush, replace: jest.fn(), back: jest.fn() }),
+  useLocalSearchParams: () => ({}),
+}));
+
+jest.mock('@divergedev/remote-plugin-converge/api/queries', () => {
+  const actual = jest.requireActual('@divergedev/remote-plugin-converge/api/queries');
+  return {
+    ...actual,
+    useActionInbox: jest.fn(),
+    useCallerIdentity: jest.fn(),
+    useControlTask: jest.fn(),
+    useSteerTask: jest.fn(),
+  };
+});
+
+jest.mock('@divergedev/remote-plugin-diverge/api/queries', () => {
+  const actual = jest.requireActual('@divergedev/remote-plugin-diverge/api/queries');
+  return {
+    ...actual,
+    useDivergeEnvironment: jest.fn(),
+    useDivergeEnvironments: jest.fn(),
+    useDivergeHookJobs: jest.fn(),
+    useDivergeCostSummary: jest.fn(),
+    useDivergeAgentTasks: jest.fn(),
+    useDivergePreviewGroups: jest.fn(),
+    useExtendEnvironmentTTL: jest.fn(),
+    useDeleteEnvironment: jest.fn(),
+    useRetryDivergeHook: jest.fn(),
+    useWakeEnvironment: jest.fn(),
+    useDivergeEnvLogStream: jest.fn(),
+  };
+});
+
+const CONVERGE_CELL = {
+  id: 'https://converge-api.example.com',
+  plane: 'converge',
+  apiBaseUrl: 'https://converge-api.example.com',
+  webBaseUrl: 'https://converge.example.com',
+  universalLinkHost: 'events.example.com',
+  issuer: 'https://id.example.com',
+  mobileClientId: 'converge-mobile',
+  scopes: ['openid'],
+  redirectUri: 'https://events.example.com/auth/mobile/callback',
+  cellRegion: 'us',
+  displayName: 'Converge US',
+};
+
+const DIVERGE_CELL = {
+  id: 'https://diverge.example.com',
+  plane: 'diverge',
+  apiBaseUrl: 'https://diverge.example.com',
+  webBaseUrl: 'https://diverge.example.com',
+  universalLinkHost: 'diverge.example.com',
+  issuer: 'https://id.example.com',
+  mobileClientId: 'diverge-cli',
+  scopes: ['openid'],
+  redirectUri: 'https://diverge.example.com/auth/mobile/callback',
+  cellRegion: 'us',
+  displayName: 'Diverge US',
+};
+
+const makeTs = (ms: number) => ({
+  seconds: BigInt(Math.floor(ms / 1000)),
+  nanos: 0,
+});
+
+function makeQueryClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
+function renderWithPlugins(ui: React.ReactElement) {
+  const qc = makeQueryClient();
+  return render(
+    <QueryClientProvider client={qc}>
+      <RemoteAppProvider appName="Converge" plugins={[convergePlugin, divergePlugin]}>
+        {ui}
+      </RemoteAppProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const mockWakeMutateAsync = jest.fn();
+const mockControlMutateAsync = jest.fn();
+const mockSteerMutateAsync = jest.fn();
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  const qc = makeQueryClient();
+  useSessionStore.setState({
+    pairedCells: [],
+    activeCellUrl: null,
+    principalId: null,
+    lastError: null,
+  });
+  useSessionStore.getState().addOrUpdateCell(CONVERGE_CELL, qc, true);
+  useSessionStore.getState().addOrUpdateCell(DIVERGE_CELL, qc, false);
+
+  (useWakeEnvironment as jest.Mock).mockReturnValue({
+    isPending: false,
+    mutateAsync: mockWakeMutateAsync.mockResolvedValue({ status: 'waking' }),
+  });
+  (useExtendEnvironmentTTL as jest.Mock).mockReturnValue({
+    isPending: false,
+    mutateAsync: jest.fn().mockResolvedValue({}),
+  });
+  (useDeleteEnvironment as jest.Mock).mockReturnValue({
+    isPending: false,
+    mutateAsync: jest.fn().mockResolvedValue({}),
+  });
+  (useRetryDivergeHook as jest.Mock).mockReturnValue({
+    isPending: false,
+    mutateAsync: jest.fn().mockResolvedValue({}),
+  });
+  (useDivergeHookJobs as jest.Mock).mockReturnValue({
+    data: { jobs: [] },
+    isLoading: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+  (useDivergeEnvLogStream as jest.Mock).mockReturnValue({
+    lines: [],
+    connected: false,
+    error: null,
+    clear: jest.fn(),
+  });
+  (useDivergeCostSummary as jest.Mock).mockReturnValue({
+    data: { byNamespace: [] },
+    isLoading: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+  (useDivergeAgentTasks as jest.Mock).mockReturnValue({
+    data: { tasks: [] },
+    isLoading: false,
+    isError: false,
+  });
+  (useDivergePreviewGroups as jest.Mock).mockReturnValue({
+    data: { previewGroups: [] },
+    isLoading: false,
+    isError: false,
+  });
+  (useDivergeEnvironments as jest.Mock).mockReturnValue({
+    data: { environments: [] },
+    isLoading: false,
+    isError: false,
+    refetch: jest.fn(),
+  });
+
+  (useCallerIdentity as jest.Mock).mockReturnValue({
+    data: {
+      capabilities: {
+        canSteerTask: true,
+        elevationHints: {},
+      },
+    },
+    isLoading: false,
+    isError: false,
+  });
+  (useControlTask as jest.Mock).mockReturnValue({
+    isPending: false,
+    mutateAsync: mockControlMutateAsync.mockResolvedValue({ applied: true }),
+  });
+  (useSteerTask as jest.Mock).mockReturnValue({
+    isPending: false,
+    mutateAsync: mockSteerMutateAsync.mockResolvedValue({ applied: true }),
+  });
+});
+
+describe('Mobile Wake Preview', () => {
+  it('shows Wake Preview for hibernated environment, wakes it, and switches to Open Preview when awake', async () => {
+    const hibernatedEnv = {
+      name: 'pr-42',
+      namespace: 'previews',
+      annotations: {},
+      status: {
+        phase: 'Running',
+        url: 'https://pr-42.preview.example.com',
+        services: ['api'],
+        hibernatedAt: makeTs(Date.now() - 60_000),
+      },
+    };
+    const awakeEnv = {
+      ...hibernatedEnv,
+      status: {
+        phase: 'Running',
+        url: 'https://pr-42.preview.example.com',
+        services: ['api'],
+        hibernatedAt: undefined,
+      },
+    };
+
+    (useDivergeEnvironment as jest.Mock).mockReturnValue({
+      data: { environment: hibernatedEnv },
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    });
+
+    const { rerender } = await renderWithPlugins(
+      <DivergeEnvDetailScreen params={{ namespace: 'previews', name: 'pr-42' }} />,
+    );
+
+    const wakeBtn = screen.getByLabelText('Wake preview for pr-42');
+    expect(wakeBtn).toBeTruthy();
+    fireEvent.press(wakeBtn);
+
+    await waitFor(() => {
+      expect(mockWakeMutateAsync).toHaveBeenCalledWith({
+        namespace: 'previews',
+        name: 'pr-42',
+      });
+    });
+
+    expect(screen.getByText('Waking…')).toBeTruthy();
+
+    (useDivergeEnvironment as jest.Mock).mockReturnValue({
+      data: { environment: awakeEnv },
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    });
+
+    await rerender(
+      <QueryClientProvider client={makeQueryClient()}>
+        <RemoteAppProvider appName="Converge" plugins={[convergePlugin, divergePlugin]}>
+          <DivergeEnvDetailScreen params={{ namespace: 'previews', name: 'pr-42' }} />
+        </RemoteAppProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Open preview for pr-42')).toBeTruthy();
+    });
+  });
+
+  it('correlates hibernated Diverge environment in DivergeRunLinkSlot and triggers wake', async () => {
+    (useDivergeEnvironments as jest.Mock).mockReturnValue({
+      data: {
+        environments: [
+          {
+            name: 'env-run-77',
+            namespace: 'previews',
+            labels: { 'converge.divergedev.io/run-id': 'run-77' },
+            annotations: {},
+            status: {
+              phase: 'Running',
+              url: 'https://env-run-77.preview.example.com',
+              hibernatedAt: makeTs(Date.now() - 120_000),
+            },
+          },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+    });
+
+    await renderWithPlugins(
+      <DivergeRunLinkSlot context={{ runId: 'factory-run-run-77' }} />,
+    );
+
+    const wakeBtn = screen.getByLabelText('Wake preview for env-run-77');
+    fireEvent.press(wakeBtn);
+
+    await waitFor(() => {
+      expect(mockWakeMutateAsync).toHaveBeenCalledWith({
+        namespace: 'previews',
+        name: 'env-run-77',
+      });
+    });
+  });
+});
+
+describe('Sub-30s Mobile Inbox Triage', () => {
+  const sampleItems = [
+    {
+      run: {
+        workflowId: 'wf-esc-1',
+        missionId: 'm-1',
+        repoPath: 'org/service-a',
+        state: 'ESCALATED',
+        waitingOn: 'oncall',
+        headSha: 'abc123',
+        updatedAt: makeTs(Date.UTC(2026, 11, 25, 10, 0, 0)),
+      },
+      requiredAction: 'escalate',
+      waitingOn: 'oncall',
+      since: makeTs(Date.UTC(2026, 11, 25, 10, 0, 0)),
+    },
+    {
+      run: {
+        workflowId: 'wf-paused-2',
+        missionId: 'm-2',
+        repoPath: 'org/service-b',
+        state: 'PAUSED',
+        waitingOn: 'reviewer',
+        headSha: 'def456',
+        updatedAt: makeTs(Date.UTC(2026, 11, 25, 11, 0, 0)),
+      },
+      requiredAction: 'review',
+      waitingOn: 'reviewer',
+      since: makeTs(Date.UTC(2026, 11, 25, 11, 0, 0)),
+    },
+  ];
+
+  it('renders summary strip, filters items, triggers Pause/Resume, and blocks sensitive Quick Steer', async () => {
+    (useActionInbox as jest.Mock).mockReturnValue({
+      data: sampleItems,
+      isLoading: false,
+      isRefetching: false,
+      refetch: jest.fn(),
+    });
+
+    await renderWithPlugins(<InboxScreen />);
+
+    expect(screen.getByText('2 awaiting')).toBeTruthy();
+    expect(screen.getByText('1 escalated')).toBeTruthy();
+    expect(screen.getByText('1 paused')).toBeTruthy();
+
+    // Filter to Escalated
+    await fireEvent.press(screen.getByLabelText('Filter inbox by Escalated'));
+    await waitFor(() => {
+      expect(screen.getByText('wf-esc-1')).toBeTruthy();
+      expect(screen.queryByText('wf-paused-2')).toBeNull();
+    });
+
+    // Inline Pause
+    await fireEvent.press(screen.getByLabelText('Pause wf-esc-1'));
+    await waitFor(() => {
+      expect(mockControlMutateAsync).toHaveBeenCalledWith({
+        missionId: 'm-1',
+        workflowId: 'wf-esc-1',
+        action: 'pause',
+        reason: 'Paused from mobile inbox',
+        expectedHeadSha: 'abc123',
+      });
+    });
+
+    // Inline Quick Steer DLP fail-closed check
+    await fireEvent.press(screen.getByLabelText('Quick steer wf-esc-1'));
+    await fireEvent.changeText(
+      screen.getByLabelText('Steering instructions for wf-esc-1'),
+      'use token glpat-secret123456789',
+    );
+    await fireEvent.press(screen.getByLabelText('Send steer for wf-esc-1'));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Blocked before sending:.*secret_token_pattern/)).toBeTruthy();
+    });
+    expect(mockSteerMutateAsync).not.toHaveBeenCalled();
+
+    // Valid Quick Steer succeeds
+    await fireEvent.changeText(
+      screen.getByLabelText('Steering instructions for wf-esc-1'),
+      'Retry with stricter timeout on integration test.',
+    );
+    await fireEvent.press(screen.getByLabelText('Send steer for wf-esc-1'));
+
+    await waitFor(() => {
+      expect(mockSteerMutateAsync).toHaveBeenCalledWith({
+        missionId: 'm-1',
+        workflowId: 'wf-esc-1',
+        expectedHeadSha: 'abc123',
+        instructions: 'Retry with stricter timeout on integration test.',
+      });
+    });
+
+    // Filter to Paused and inline Resume
+    await fireEvent.press(screen.getByLabelText('Filter inbox by Paused'));
+    await waitFor(() => {
+      expect(screen.getByText('wf-paused-2')).toBeTruthy();
+      expect(screen.queryByText('wf-esc-1')).toBeNull();
+    });
+
+    await fireEvent.press(screen.getByLabelText('Resume wf-paused-2'));
+    await waitFor(() => {
+      expect(mockControlMutateAsync).toHaveBeenCalledWith({
+        missionId: 'm-2',
+        workflowId: 'wf-paused-2',
+        action: 'resume',
+        reason: 'Resumed from mobile inbox',
+        expectedHeadSha: 'def456',
+      });
+    });
+  });
+});

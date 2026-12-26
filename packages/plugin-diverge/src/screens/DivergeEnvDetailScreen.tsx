@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
@@ -10,6 +10,7 @@ import {
   type PluginRouteProps,
 } from '@divergedev/remote-core';
 import {
+  isEnvironmentHibernated,
   useDeleteEnvironment,
   useDivergeCell,
   useDivergeEnvLogStream,
@@ -17,6 +18,7 @@ import {
   useDivergeHookJobs,
   useExtendEnvironmentTTL,
   useRetryDivergeHook,
+  useWakeEnvironment,
 } from '../api/queries';
 import { LogTailViewer } from '../components/LogTailViewer';
 
@@ -40,13 +42,39 @@ export default function DivergeEnvDetailScreen(props: Partial<PluginRouteProps>)
 
   const [logsPaused, setLogsPaused] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [waking, setWaking] = useState(false);
 
-  const envQ = useDivergeEnvironment(namespace, name);
+  const envQ = useDivergeEnvironment(namespace, name, {
+    refetchInterval: waking ? 2000 : false,
+  });
   const hooksQ = useDivergeHookJobs(namespace, name);
   const extendTTL = useExtendEnvironmentTTL();
+  const wakeEnv = useWakeEnvironment();
   const deleteEnv = useDeleteEnvironment();
   const retryHook = useRetryDivergeHook();
   const logStream = useDivergeEnvLogStream(namespace, name, '', logsPaused);
+
+  const env = envQ.data?.environment;
+  const hibernated = isEnvironmentHibernated(env);
+  const phase = env?.status?.phase ?? '';
+
+  useEffect(() => {
+    if (!waking) {
+      return;
+    }
+    if (!hibernated && phase === 'Running') {
+      setWaking(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setWaking(false);
+    }, 45_000);
+    const maybeTimer = timer as unknown as { unref?: () => void };
+    if (typeof maybeTimer.unref === 'function') {
+      maybeTimer.unref();
+    }
+    return () => clearTimeout(timer);
+  }, [waking, hibernated, phase]);
 
   if (!cell) {
     return (
@@ -73,10 +101,21 @@ export default function DivergeEnvDetailScreen(props: Partial<PluginRouteProps>)
     }
   };
 
-  const env = envQ.data?.environment;
   const hooks = hooksQ.data?.jobs ?? [];
   const rawUrl = env?.status?.url ?? '';
   const safeUrl = rawUrl && isSafeHttpUrl(rawUrl) ? rawUrl : '';
+  const isWaking = waking || wakeEnv.isPending;
+
+  const handleWake = async () => {
+    setActionError(null);
+    setWaking(true);
+    try {
+      await wakeEnv.mutateAsync({ namespace, name });
+    } catch (err) {
+      setWaking(false);
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   return (
     <ScrollView style={{ backgroundColor: theme.bg }} contentContainerStyle={styles.container}>
@@ -150,7 +189,35 @@ export default function DivergeEnvDetailScreen(props: Partial<PluginRouteProps>)
         ) : null}
 
         <View style={styles.actionsRow}>
-          {safeUrl ? (
+          {hibernated || isWaking ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isWaking ? `Waking preview for ${name}` : `Wake preview for ${name}`}
+              disabled={isWaking}
+              onPress={() => void handleWake()}
+              style={[
+                styles.secondaryBtn,
+                {
+                  borderColor: theme.primary,
+                  backgroundColor: isWaking ? theme.surfaceAlt : theme.primary,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                },
+              ]}
+            >
+              {isWaking ? <ActivityIndicator size="small" color={theme.primary} /> : null}
+              <Text
+                style={{
+                  color: isWaking ? theme.primary : theme.primaryText,
+                  fontWeight: '700',
+                  fontSize: 12,
+                }}
+              >
+                {isWaking ? 'Waking…' : 'Wake Preview'}
+              </Text>
+            </Pressable>
+          ) : safeUrl ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Open preview for ${name}`}

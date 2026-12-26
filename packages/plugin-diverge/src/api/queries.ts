@@ -19,6 +19,7 @@ import {
 import { ClusterService } from '../gen/diverge/v1alpha1/cluster_pb';
 import {
   EnvironmentService,
+  type Environment,
   type HookJob,
   type StreamLogsResponse,
 } from '../gen/diverge/v1alpha1/environment_pb';
@@ -155,13 +156,52 @@ export function useDivergeEnvironments(namespace = '') {
   });
 }
 
-export function useDivergeEnvironment(namespace: string, name: string) {
+export function isEnvironmentHibernated(env?: Environment | null): boolean {
+  if (!env) {
+    return false;
+  }
+  if (env.status?.hibernatedAt) {
+    return true;
+  }
+  return env.annotations?.['diverge.io/hibernated'] === 'true' ||
+    env.annotations?.['divergedev.com/hibernated'] === 'true';
+}
+
+export function useDivergeEnvironment(
+  namespace: string,
+  name: string,
+  options?: { refetchInterval?: number | false },
+) {
   const clients = useDivergeClients();
   const prefix = useDivergeKeyPrefix();
   return useQuery({
     queryKey: [...prefix, 'environments', 'detail', namespace, name],
     enabled: Boolean(clients && namespace && name),
+    refetchInterval: options?.refetchInterval ?? false,
     queryFn: () => clients!.environments.getEnvironment({ namespace, name }),
+  });
+}
+
+export function useWakeEnvironment() {
+  const clients = useDivergeClients();
+  const qc = useQueryClient();
+  const prefix = useDivergeKeyPrefix();
+  return useMutation({
+    mutationFn: async (input: { namespace: string; name: string }) => {
+      if (!clients) {
+        throw new Error('No Diverge endpoint paired.');
+      }
+      return clients.environments.wakeEnvironment({
+        namespace: input.namespace,
+        name: input.name,
+      });
+    },
+    onSuccess: async (_res, input) => {
+      await qc.invalidateQueries({
+        queryKey: [...prefix, 'environments', 'detail', input.namespace, input.name],
+      });
+      await qc.invalidateQueries({ queryKey: [...prefix, 'environments'] });
+    },
   });
 }
 
