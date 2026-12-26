@@ -3,10 +3,12 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useRouter } from 'expo-router';
 import { useTheme, type CellConfig, type PluginSlotProps } from '@divergedev/remote-core';
 import {
+  isEnvironmentHibernated,
   useDivergeCell,
   useDivergeCostSummary,
   useDivergeEnvironments,
   useExtendEnvironmentTTL,
+  useWakeEnvironment,
 } from '../api/queries';
 import { alertLabel, collectEnvironmentAlerts, formatExpiryHint } from './environment-alerts';
 
@@ -20,7 +22,9 @@ function DivergeInboxSectionContent({ cell, limit }: { cell: CellConfig; limit: 
   const envsQ = useDivergeEnvironments();
   const costQ = useDivergeCostSummary();
   const extendTTL = useExtendEnvironmentTTL();
+  const wakeEnv = useWakeEnvironment();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [pendingWakes, setPendingWakes] = useState<Record<string, boolean>>({});
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -39,6 +43,14 @@ function DivergeInboxSectionContent({ cell, limit }: { cell: CellConfig; limit: 
     return collectEnvironmentAlerts(envs, nowMs).slice(0, limit);
   }, [envsQ.data?.environments, limit, nowMs]);
 
+  const hibernatedEnvs = useMemo(() => {
+    const alertKeys = new Set(alertEnvs.map((a) => `${a.env.namespace}/${a.env.name}`));
+    const envs = envsQ.data?.environments ?? [];
+    return envs
+      .filter((env) => isEnvironmentHibernated(env) && !alertKeys.has(`${env.namespace}/${env.name}`))
+      .slice(0, limit);
+  }, [envsQ.data?.environments, alertEnvs, limit]);
+
   const budgetWarnings = useMemo(() => {
     const byNs = costQ.data?.byNamespace ?? [];
     return byNs.filter((ns) => ns.budgetWarning);
@@ -47,9 +59,35 @@ function DivergeInboxSectionContent({ cell, limit }: { cell: CellConfig; limit: 
   const isLoading = envsQ.isLoading && !envsQ.data && costQ.isLoading && !costQ.data;
   const hasError = Boolean(envsQ.isError || costQ.isError);
 
-  if (!isLoading && !hasError && alertEnvs.length === 0 && budgetWarnings.length === 0) {
+  if (
+    !isLoading &&
+    !hasError &&
+    alertEnvs.length === 0 &&
+    hibernatedEnvs.length === 0 &&
+    budgetWarnings.length === 0
+  ) {
     return null;
   }
+
+  const handleWake = async (namespace: string, name: string) => {
+    const key = `${namespace}/${name}`;
+    setActionError(null);
+    setPendingWakes((cur) => ({ ...cur, [key]: true }));
+    try {
+      await wakeEnv.mutateAsync({ namespace, name });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPendingWakes((cur) => {
+        if (!cur[key]) {
+          return cur;
+        }
+        const next = { ...cur };
+        delete next[key];
+        return next;
+      });
+    }
+  };
 
   const handleExtendTTL = async (namespace: string, name: string) => {
     setActionError(null);
@@ -163,6 +201,19 @@ function DivergeInboxSectionContent({ cell, limit }: { cell: CellConfig; limit: 
               {expiryHint ? ` · ${expiryHint}` : ''}
             </Text>
             <View style={styles.actionsRow}>
+              {isEnvironmentHibernated(env) ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Wake ${env.name}`}
+                  disabled={Boolean(pendingWakes[`${env.namespace}/${env.name}`])}
+                  onPress={() => void handleWake(env.namespace, env.name)}
+                  style={[styles.secondaryBtn, { borderColor: theme.primary, backgroundColor: theme.primary }]}
+                >
+                  <Text style={{ color: theme.primaryText, fontSize: 12, fontWeight: '700' }}>
+                    {pendingWakes[`${env.namespace}/${env.name}`] ? 'Waking…' : 'Wake'}
+                  </Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Extend TTL for ${env.name}`}
@@ -171,6 +222,55 @@ function DivergeInboxSectionContent({ cell, limit }: { cell: CellConfig; limit: 
                 style={[styles.secondaryBtn, { borderColor: theme.border, backgroundColor: theme.surfaceAlt }]}
               >
                 <Text style={{ color: theme.text, fontSize: 12, fontWeight: '700' }}>+2h TTL</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Inspect environment ${env.name}`}
+                onPress={() => router.push(inspectHref as never)}
+                style={[styles.secondaryBtn, { borderColor: theme.primary, backgroundColor: theme.surfaceAlt }]}
+              >
+                <Text style={{ color: theme.primary, fontSize: 12, fontWeight: '700' }}>
+                  Inspect →
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        );
+      })}
+
+      {hibernatedEnvs.map((env) => {
+        const key = `${env.namespace}/${env.name}`;
+        const inspectHref = `/p/diverge/envs/${encodeURIComponent(env.namespace)}/${encodeURIComponent(env.name)}`;
+        const isWaking = Boolean(pendingWakes[key]);
+        return (
+          <View
+            key={`hibernated:${key}`}
+            style={[
+              styles.card,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.border,
+              },
+            ]}
+          >
+            <View style={styles.headerRow}>
+              <Text style={[styles.title, { color: theme.text }]}>{env.name}</Text>
+              <View style={[styles.pill, { backgroundColor: theme.surfaceAlt }]}>
+                <Text style={[styles.pillText, { color: theme.textMuted }]}>HIBERNATED</Text>
+              </View>
+            </View>
+            <Text style={[styles.meta, { color: theme.textMuted }]}>{env.namespace}</Text>
+            <View style={styles.actionsRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Wake ${env.name}`}
+                disabled={isWaking}
+                onPress={() => void handleWake(env.namespace, env.name)}
+                style={[styles.secondaryBtn, { borderColor: theme.primary, backgroundColor: theme.primary }]}
+              >
+                <Text style={{ color: theme.primaryText, fontSize: 12, fontWeight: '700' }}>
+                  {isWaking ? 'Waking…' : 'Wake'}
+                </Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"

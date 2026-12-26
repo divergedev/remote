@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
@@ -10,6 +10,7 @@ import {
   type PluginRouteProps,
 } from '@divergedev/remote-core';
 import {
+  isEnvironmentHibernated,
   useDeleteEnvironment,
   useDivergeCell,
   useDivergeEnvLogStream,
@@ -17,6 +18,7 @@ import {
   useDivergeHookJobs,
   useExtendEnvironmentTTL,
   useRetryDivergeHook,
+  useWakeEnvironment,
 } from '../api/queries';
 import { LogTailViewer } from '../components/LogTailViewer';
 
@@ -40,13 +42,50 @@ export default function DivergeEnvDetailScreen(props: Partial<PluginRouteProps>)
 
   const [logsPaused, setLogsPaused] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [waking, setWaking] = useState(false);
+  const [wakeAttemptId, setWakeAttemptId] = useState(0);
+  const activeAttemptRef = useRef(0);
 
-  const envQ = useDivergeEnvironment(namespace, name);
+  const envQ = useDivergeEnvironment(namespace, name, {
+    refetchInterval: waking ? 2000 : false,
+  });
   const hooksQ = useDivergeHookJobs(namespace, name);
   const extendTTL = useExtendEnvironmentTTL();
+  const wakeEnv = useWakeEnvironment();
   const deleteEnv = useDeleteEnvironment();
   const retryHook = useRetryDivergeHook();
   const logStream = useDivergeEnvLogStream(namespace, name, '', logsPaused);
+
+  const env = envQ.data?.environment;
+  const hibernated = isEnvironmentHibernated(env);
+  const phase = env?.status?.phase ?? '';
+
+  // Readiness check: ends waking as soon as the environment reaches Running.
+  useEffect(() => {
+    if (waking && !hibernated && phase === 'Running') {
+      activeAttemptRef.current += 1;
+      setWaking(false);
+    }
+  }, [waking, hibernated, phase]);
+
+  // Timeout check: exactly one 45s deadline per wake attempt.
+  useEffect(() => {
+    if (wakeAttemptId === 0) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (activeAttemptRef.current === wakeAttemptId) {
+        activeAttemptRef.current += 1;
+        setWaking(false);
+        setActionError('Preview wake timed out after 45s. You can retry.');
+      }
+    }, 45_000);
+    const maybeTimer = timer as unknown as { unref?: () => void };
+    if (typeof maybeTimer.unref === 'function') {
+      maybeTimer.unref();
+    }
+    return () => clearTimeout(timer);
+  }, [wakeAttemptId]);
 
   if (!cell) {
     return (
@@ -73,10 +112,27 @@ export default function DivergeEnvDetailScreen(props: Partial<PluginRouteProps>)
     }
   };
 
-  const env = envQ.data?.environment;
   const hooks = hooksQ.data?.jobs ?? [];
   const rawUrl = env?.status?.url ?? '';
   const safeUrl = rawUrl && isSafeHttpUrl(rawUrl) ? rawUrl : '';
+  const isWaking = waking;
+
+  const handleWake = async () => {
+    const attempt = activeAttemptRef.current + 1;
+    activeAttemptRef.current = attempt;
+    setActionError(null);
+    setWakeAttemptId(attempt);
+    setWaking(true);
+    try {
+      await wakeEnv.mutateAsync({ namespace, name });
+    } catch (err) {
+      if (activeAttemptRef.current === attempt) {
+        activeAttemptRef.current += 1;
+        setWaking(false);
+        setActionError(err instanceof Error ? err.message : String(err));
+      }
+    }
+  };
 
   return (
     <ScrollView style={{ backgroundColor: theme.bg }} contentContainerStyle={styles.container}>
@@ -150,7 +206,35 @@ export default function DivergeEnvDetailScreen(props: Partial<PluginRouteProps>)
         ) : null}
 
         <View style={styles.actionsRow}>
-          {safeUrl ? (
+          {hibernated || isWaking ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isWaking ? `Waking preview for ${name}` : `Wake preview for ${name}`}
+              disabled={isWaking}
+              onPress={() => void handleWake()}
+              style={[
+                styles.secondaryBtn,
+                {
+                  borderColor: theme.primary,
+                  backgroundColor: isWaking ? theme.surfaceAlt : theme.primary,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                },
+              ]}
+            >
+              {isWaking ? <ActivityIndicator size="small" color={theme.primary} /> : null}
+              <Text
+                style={{
+                  color: isWaking ? theme.primary : theme.primaryText,
+                  fontWeight: '700',
+                  fontSize: 12,
+                }}
+              >
+                {isWaking ? 'Waking…' : 'Wake Preview'}
+              </Text>
+            </Pressable>
+          ) : safeUrl ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Open preview for ${name}`}

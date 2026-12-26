@@ -895,6 +895,44 @@ export function useSteerTask() {
   });
 }
 
+export function useControlTask() {
+  const client = useConvergeClient();
+  const qc = useQueryClient();
+  const onError = useReportMutationError();
+
+  return useMutation({
+    mutationFn: async (input: {
+      missionId: string;
+      workflowId: string;
+      action: 'pause' | 'resume';
+      reason: string;
+      instructions?: string;
+      expectedHeadSha?: string;
+    }) => {
+      if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({
+        reason: input.reason,
+        instructions: input.instructions ?? '',
+      });
+      return client.controlTask({
+        missionId: input.missionId,
+        workflowId: input.workflowId,
+        action: input.action,
+        reason: input.reason,
+        instructions: input.instructions ?? '',
+        expectedHeadSha: input.expectedHeadSha ?? '',
+      });
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['inbox'] });
+      void qc.invalidateQueries({ queryKey: ['mission'] });
+      void qc.invalidateQueries({ queryKey: ['run'] });
+      void qc.invalidateQueries({ queryKey: ['runs'] });
+    },
+    onError,
+  });
+}
+
 export function usePromoteCell() {
   const client = useConvergeClient();
   const qc = useQueryClient();
