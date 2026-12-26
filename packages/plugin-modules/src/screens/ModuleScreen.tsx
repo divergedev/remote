@@ -13,6 +13,7 @@ import {
   type PluginRouteProps,
 } from '@divergedev/remote-core';
 import {
+  fetchModuleManifest,
   fetchModuleScreen,
   generateIdempotencyKey,
   invokeModuleAction,
@@ -20,11 +21,12 @@ import {
   isValidCoreTargetId,
   isValidModuleScreenId,
   ModuleApiError,
+  resolveOpenCoreCellSwitch,
 } from '../client';
 import { computeDisplayedConfirmHash } from '../confirm-hash';
 import { BlockRenderer } from '../components/BlockRenderer';
 import { ParameterSheet } from '../components/ParameterSheet';
-import { RESERVED_ROUTER_KEYS, type ActionItem, type ViewResponse } from '../types';
+import { RESERVED_ROUTER_KEYS, type ActionItem, type ManifestResponse, type ViewResponse } from '../types';
 
 function sanitizeFilterParams(raw: Record<string, string>): Record<string, string> {
   const clean: Record<string, string> = {};
@@ -59,6 +61,7 @@ export function ModuleScreen({ params }: PluginRouteProps) {
   const pairedCells = useSessionStore((s) => s.pairedCells);
   const activeCellUrl = useSessionStore((s) => s.activeCellUrl);
   const switchCell = useSessionStore((s) => s.switchCell);
+  const setContextNotice = useSessionStore((s) => s.setContextNotice);
   const modules = useMemo(
     () => useSessionStore.getState().getModulesForActiveCell(),
     [pairedCells, activeCellUrl],
@@ -70,10 +73,16 @@ export function ModuleScreen({ params }: PluginRouteProps) {
   const activeLogicalKey = activeModule ? (activeModule.logicalKey || logicalKeyFor(activeModule)) : '';
 
   const [view, setView] = useState<ViewResponse | null>(null);
+  const [manifest, setManifest] = useState<ManifestResponse | null>(null);
   const [filterValues, setFilterValues] = useState<Record<string, string>>({});
   const [appliedFilters, setAppliedFilters] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [needsSignIn, setNeedsSignIn] = useState(false);
+  const [stepUpRequired, setStepUpRequired] = useState<'fresh' | 'passkey' | null>(null);
+  const [pendingCellSwitch, setPendingCellSwitch] = useState<{
+    targetCell: { apiBaseUrl: string; displayName: string };
+    navigatePath: string;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ message: string; tone: 'good' | 'warn' | 'danger' | 'neutral' } | null>(null);
   const [pendingAction, setPendingAction] = useState<ActionItem | null>(null);
@@ -108,6 +117,7 @@ export function ModuleScreen({ params }: PluginRouteProps) {
     setLoading(true);
     setError(null);
     setNeedsSignIn(false);
+    setStepUpRequired(null);
     try {
       const next = await fetchModuleScreen(activeModule, screenId, queryParams, {
         signal: controller.signal,
@@ -126,8 +136,17 @@ export function ModuleScreen({ params }: PluginRouteProps) {
         if (err.status === 401) {
           setModuleAuthStatus(activeLogicalKey, 'needs_sign_in');
           setNeedsSignIn(true);
+        } else if (
+          err.status === 403 &&
+          (err.code === 'FRESH_AUTH_REQUIRED' || err.code === 'PASSKEY_REQUIRED')
+        ) {
+          setStepUpRequired(err.code === 'PASSKEY_REQUIRED' ? 'passkey' : 'fresh');
         }
-        setError(err.message);
+        const suffix =
+          err.status === 426 && err.minRemoteVersion
+            ? ` (minimum Remote version: ${err.minRemoteVersion})`
+            : '';
+        setError(`${err.message}${suffix}`);
       } else {
         setError(err instanceof Error ? err.message : 'Failed to load module screen.');
       }
@@ -145,6 +164,55 @@ export function ModuleScreen({ params }: PluginRouteProps) {
       loadAbortRef.current?.abort();
     };
   }, [loadScreen]);
+
+  useEffect(() => {
+    if (!activeModule) {
+      setManifest(null);
+      return;
+    }
+    const controller = new AbortController();
+    let cancelled = false;
+    fetchModuleManifest(activeModule, { signal: controller.signal })
+      .then((m) => {
+        if (!cancelled) {
+          setManifest(m);
+        }
+      })
+      .catch(() => {
+        // Manifest fetch is best-effort for sunset/migration disclosures on ModuleScreen.
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [activeModule]);
+
+  const handleScreenStepUp = useCallback(async () => {
+    if (!activeModule || !stepUpRequired) return;
+    try {
+      if (Platform.OS === 'web' && typeof authAdapter.stepUpWeb === 'function') {
+        const outcome = await authAdapter.stepUpWeb({
+          requirePasskey: stepUpRequired === 'passkey',
+          returnPath:
+            typeof window !== 'undefined' && window.location?.pathname
+              ? window.location.pathname
+              : '/ui/inbox',
+        });
+        if (outcome === 'completed') {
+          setStepUpRequired(null);
+          await loadScreen();
+        } else if (outcome === 'blocked') {
+          setError('Step-up authentication was blocked or timed out.');
+        }
+      } else {
+        await authAdapter.stepUp(activeModule);
+        setStepUpRequired(null);
+        await loadScreen();
+      }
+    } catch (stepErr) {
+      setError(stepErr instanceof Error ? stepErr.message : 'Step-up authentication failed.');
+    }
+  }, [activeModule, loadScreen, stepUpRequired]);
 
   const handleSignIn = useCallback(async () => {
     if (!activeModule) return;
@@ -171,24 +239,39 @@ export function ModuleScreen({ params }: PluginRouteProps) {
         return;
       }
       if (target.type === 'open_core') {
-        if (target.cellId) {
-          const targetCell = pairedCells.find(
-            (c) =>
-              (c.plane ?? 'converge').trim().toLowerCase() !== 'module' &&
-              (c.cellId ?? c.id).toLowerCase() === target.cellId!.toLowerCase(),
-          );
-          if (targetCell) {
-            switchCell(targetCell.apiBaseUrl, queryClient);
-          }
-        }
+        let navigatePath: string | null = null;
         if (target.kind === 'inbox') {
-          router.push('/(tabs)/inbox' as never);
+          navigatePath = '/(tabs)/inbox';
         } else if (target.kind === 'ops') {
-          router.push('/(tabs)/ops' as never);
+          navigatePath = '/(tabs)/ops';
         } else if (target.id && isValidCoreTargetId(target.id)) {
           const seg = target.kind === 'run' ? 'runs' : 'missions';
-          router.push(`/${seg}/${encodeURIComponent(target.id)}` as never);
+          navigatePath = `/${seg}/${encodeURIComponent(target.id)}`;
         }
+        if (!navigatePath) {
+          return;
+        }
+        if (target.cellId) {
+          const decision = resolveOpenCoreCellSwitch(
+            activeModule,
+            target.cellId,
+            pairedCells,
+            activeCellUrl,
+          );
+          if (decision.status === 'blocked') {
+            setNotice({ message: decision.reason, tone: 'warn' });
+            return;
+          }
+          if (decision.status === 'confirm_prod') {
+            setPendingCellSwitch({ targetCell: decision.targetCell, navigatePath });
+            return;
+          }
+          if (decision.status === 'switch') {
+            switchCell(decision.targetCell.apiBaseUrl, queryClient);
+            setContextNotice(`Switched to ${sanitizeDisplayText(decision.targetCell.displayName)}`);
+          }
+        }
+        router.push(navigatePath as never);
         return;
       }
       if (target.type === 'open_link') {
@@ -207,7 +290,7 @@ export function ModuleScreen({ params }: PluginRouteProps) {
       setFieldErrors(undefined);
       setPendingAction(action);
     },
-    [activeModule, moduleId, orgPolicy.disableExternalLinks, pairedCells, queryClient, switchCell],
+    [activeCellUrl, activeModule, moduleId, orgPolicy.disableExternalLinks, pairedCells, queryClient, setContextNotice, switchCell],
   );
 
   const handleRefreshSheetState = useCallback(async () => {
@@ -219,9 +302,12 @@ export function ModuleScreen({ params }: PluginRouteProps) {
       const updated = findMutateAction(nextView, pendingAction.target.actionId);
       if (updated) {
         setPendingAction(updated);
+        setActionStale(false);
+        setActionError(null);
+      } else {
+        setActionStale(true);
+        setActionError('This action is no longer available on the refreshed view.');
       }
-      setActionStale(false);
-      setActionError(null);
     }
   }, [loadScreen, pendingAction]);
 
@@ -281,7 +367,10 @@ export function ModuleScreen({ params }: PluginRouteProps) {
               if (Platform.OS === 'web' && typeof authAdapter.stepUpWeb === 'function') {
                 const outcome = await authAdapter.stepUpWeb({
                   requirePasskey: err.code === 'PASSKEY_REQUIRED',
-                  returnPath: typeof window !== 'undefined' ? window.location.pathname : '/ui/inbox',
+                  returnPath:
+            typeof window !== 'undefined' && window.location?.pathname
+              ? window.location.pathname
+              : '/ui/inbox',
                 });
                 if (outcome === 'completed') {
                   setActionError('Re-authenticated. Review details and slide again.');
@@ -327,6 +416,8 @@ export function ModuleScreen({ params }: PluginRouteProps) {
   }
 
   const showSignIn = needsSignIn || moduleAuthStatus[activeLogicalKey] === 'needs_sign_in';
+  const sunsetAt = manifest?.sunsetAt ?? activeModule.sunsetAt;
+  const migrationMessage = manifest?.migrationMessage ?? activeModule.migrationMessage;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
@@ -369,12 +460,40 @@ export function ModuleScreen({ params }: PluginRouteProps) {
           ) : null}
         </ScrollView>
 
-        {activeModule.sunsetAt ? (
+        {sunsetAt ? (
           <View style={[styles.noticeBox, { backgroundColor: theme.warnBg, borderColor: theme.warn }]}>
             <Text style={[styles.noticeText, { color: theme.warnText }]}>
-              Deprecated (sunset {sanitizeDisplayText(activeModule.sunsetAt)})
-              {activeModule.migrationMessage ? `: ${sanitizeDisplayText(activeModule.migrationMessage)}` : ''}
+              Deprecated (sunset {sanitizeDisplayText(sunsetAt)})
+              {migrationMessage ? `: ${sanitizeDisplayText(migrationMessage)}` : ''}
             </Text>
+          </View>
+        ) : null}
+
+        {pendingCellSwitch ? (
+          <View style={[styles.noticeBox, styles.signInRow, { backgroundColor: theme.warnBg, borderColor: theme.warn }]}>
+            <Text style={[styles.noticeText, { color: theme.warnText, flex: 1 }]}>
+              Switch to PROD cell {sanitizeDisplayText(pendingCellSwitch.targetCell.displayName)}?
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setPendingCellSwitch(null)}
+              style={[styles.refreshBtn, { borderColor: theme.border, backgroundColor: theme.surface }]}
+            >
+              <Text style={[styles.refreshText, { color: theme.text }]}>Cancel</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                const { targetCell, navigatePath } = pendingCellSwitch;
+                setPendingCellSwitch(null);
+                switchCell(targetCell.apiBaseUrl, queryClient);
+                setContextNotice(`Switched to ${sanitizeDisplayText(targetCell.displayName)}`);
+                router.push(navigatePath as never);
+              }}
+              style={[styles.signInBtn, { backgroundColor: theme.danger, borderColor: theme.danger }]}
+            >
+              <Text style={[styles.signInText, { color: theme.primaryText }]}>Switch &amp; Open</Text>
+            </Pressable>
           </View>
         ) : null}
 
@@ -422,7 +541,25 @@ export function ModuleScreen({ params }: PluginRouteProps) {
           </View>
         ) : null}
 
-        {error && !showSignIn ? (
+        {stepUpRequired && !showSignIn ? (
+          <View style={[styles.noticeBox, styles.signInRow, { backgroundColor: theme.warnBg, borderColor: theme.warn }]}>
+            <Text style={[styles.noticeText, { color: theme.warnText, flex: 1 }]}>
+              {stepUpRequired === 'passkey'
+                ? 'Passkey verification required to view this screen.'
+                : 'Recent re-authentication required to view this screen.'}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Verify identity for ${sanitizeDisplayText(activeModule.displayName)}`}
+              onPress={() => void handleScreenStepUp()}
+              style={[styles.signInBtn, { backgroundColor: theme.primary, borderColor: theme.primary }]}
+            >
+              <Text style={[styles.signInText, { color: theme.primaryText }]}>Verify &amp; Retry</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {error && !showSignIn && !stepUpRequired ? (
           <View style={[styles.noticeBox, { backgroundColor: theme.dangerBg, borderColor: theme.danger }]}>
             <Text style={[styles.noticeText, { color: theme.dangerText }]}>
               {sanitizeDisplayText(error)}

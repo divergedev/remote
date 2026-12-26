@@ -86,7 +86,8 @@ export function resolveModuleEndpointUrl(
         message: 'This module does not expose a valid Web /ext/ proxy route.',
       });
     }
-    const base = webOrigin || (typeof window !== 'undefined' ? window.location.origin : '');
+    const base =
+      webOrigin || (typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '');
     return `${base}${path}${suffix}`;
   }
   return `${cell.apiBaseUrl.replace(/\/+$/, '')}${suffix}`;
@@ -413,6 +414,53 @@ export async function fetchModuleScreen(
     },
     opts,
   );
+}
+
+export type OpenCoreCellSwitchResult =
+  | { status: 'same'; targetCell: CellConfig }
+  | { status: 'switch'; targetCell: CellConfig }
+  | { status: 'confirm_prod'; targetCell: CellConfig }
+  | { status: 'blocked'; reason: string };
+
+const PROD_CELL_RE = /\bprod(?:uction)?\b/i;
+
+function isProdCell(cell: CellConfig | null | undefined): boolean {
+  if (!cell) return false;
+  return PROD_CELL_RE.test(`${cell.cellId ?? ''} ${cell.displayName} ${cell.apiBaseUrl}`);
+}
+
+export function resolveOpenCoreCellSwitch(
+  mod: CellConfig,
+  targetCellId: string,
+  pairedCells: CellConfig[],
+  activeCellUrl: string | null,
+): OpenCoreCellSwitchResult {
+  const wanted = targetCellId.trim().toLowerCase();
+  const targetCell = pairedCells.find(
+    (c) =>
+      (c.plane ?? 'converge').trim().toLowerCase() !== 'module' &&
+      (c.cellId ?? c.id).trim().toLowerCase() === wanted,
+  );
+  if (!targetCell) {
+    return { status: 'blocked', reason: 'Target cell is not paired.' };
+  }
+  if (
+    Array.isArray(mod.boundCellIds) &&
+    mod.boundCellIds.length > 0 &&
+    !mod.boundCellIds.some((id) => id.trim().toLowerCase() === wanted)
+  ) {
+    return { status: 'blocked', reason: 'Module is not authorized to switch to this cell.' };
+  }
+  if (targetCell.apiBaseUrl === activeCellUrl) {
+    return { status: 'same', targetCell };
+  }
+  const activeCell = activeCellUrl
+    ? pairedCells.find((c) => c.apiBaseUrl === activeCellUrl) ?? null
+    : null;
+  if (isProdCell(targetCell) && !isProdCell(activeCell)) {
+    return { status: 'confirm_prod', targetCell };
+  }
+  return { status: 'switch', targetCell };
 }
 
 export async function invokeModuleAction(

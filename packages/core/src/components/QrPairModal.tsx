@@ -232,7 +232,7 @@ export function QrPairModal({
             <Text style={[styles.meta, { color: theme.textMuted }]}>{sourceNote}</Text>
 
             <View style={[styles.codeBox, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
-              <Text selectable style={[styles.codeText, { color: theme.text }]}>
+              <Text selectable={!disableClipboard} style={[styles.codeText, { color: theme.text }]}>
                 {payloadJson}
               </Text>
             </View>

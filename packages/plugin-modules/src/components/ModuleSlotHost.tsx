@@ -20,6 +20,7 @@ import {
   isValidCoreTargetId,
   isValidModuleScreenId,
   ModuleApiError,
+  resolveOpenCoreCellSwitch,
 } from '../client';
 import { computeDisplayedConfirmHash } from '../confirm-hash';
 import type { ActionItem, ModuleSlotName, SlotContext, ViewResponse } from '../types';
@@ -84,6 +85,7 @@ export function ModuleSlotHost({ slot, context }: ModuleSlotHostProps) {
   const pairedCells = useSessionStore((s) => s.pairedCells);
   const activeCellUrl = useSessionStore((s) => s.activeCellUrl);
   const switchCell = useSessionStore((s) => s.switchCell);
+  const setContextNotice = useSessionStore((s) => s.setContextNotice);
   const setModuleAuthStatus = useSessionStore((s) => s.setModuleAuthStatus);
   const modules = useMemo(
     () => useSessionStore.getState().getModulesForActiveCell(),
@@ -97,6 +99,11 @@ export function ModuleSlotHost({ slot, context }: ModuleSlotHostProps) {
   const [actionStale, setActionStale] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string> | undefined>(undefined);
+  const [statusNotice, setStatusNotice] = useState<{ message: string; tone: 'good' | 'warn' | 'danger' | 'neutral' } | null>(null);
+  const [pendingCellSwitch, setPendingCellSwitch] = useState<{
+    targetCell: { apiBaseUrl: string; displayName: string };
+    navigatePath: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!activeCell || modules.length === 0) {
@@ -196,24 +203,39 @@ export function ModuleSlotHost({ slot, context }: ModuleSlotHostProps) {
         return;
       }
       if (target.type === 'open_core') {
-        if (target.cellId) {
-          const targetCell = pairedCells.find(
-            (c) =>
-              (c.plane ?? 'converge').trim().toLowerCase() !== 'module' &&
-              (c.cellId ?? c.id).toLowerCase() === target.cellId!.toLowerCase(),
-          );
-          if (targetCell) {
-            switchCell(targetCell.apiBaseUrl, queryClient);
-          }
-        }
+        let navigatePath: string | null = null;
         if (target.kind === 'inbox') {
-          router.push('/(tabs)/inbox' as never);
+          navigatePath = '/(tabs)/inbox';
         } else if (target.kind === 'ops') {
-          router.push('/(tabs)/ops' as never);
+          navigatePath = '/(tabs)/ops';
         } else if (target.id && isValidCoreTargetId(target.id)) {
           const seg = target.kind === 'run' ? 'runs' : 'missions';
-          router.push(`/${seg}/${encodeURIComponent(target.id)}` as never);
+          navigatePath = `/${seg}/${encodeURIComponent(target.id)}`;
         }
+        if (!navigatePath) {
+          return;
+        }
+        if (target.cellId) {
+          const decision = resolveOpenCoreCellSwitch(
+            mod,
+            target.cellId,
+            pairedCells,
+            activeCellUrl,
+          );
+          if (decision.status === 'blocked') {
+            setStatusNotice({ message: decision.reason, tone: 'warn' });
+            return;
+          }
+          if (decision.status === 'confirm_prod') {
+            setPendingCellSwitch({ targetCell: decision.targetCell, navigatePath });
+            return;
+          }
+          if (decision.status === 'switch') {
+            switchCell(decision.targetCell.apiBaseUrl, queryClient);
+            setContextNotice(`Switched to ${sanitizeDisplayText(decision.targetCell.displayName)}`);
+          }
+        }
+        router.push(navigatePath as never);
         return;
       }
       if (target.type === 'open_link') {
@@ -227,26 +249,36 @@ export function ModuleSlotHost({ slot, context }: ModuleSlotHostProps) {
       setFieldErrors(undefined);
       setPending({ mod, action, view });
     },
-    [orgPolicy.disableExternalLinks, pairedCells, queryClient, switchCell],
+    [activeCellUrl, orgPolicy.disableExternalLinks, pairedCells, queryClient, setContextNotice, switchCell],
   );
 
   const handleRefreshPending = useCallback(async () => {
     if (!pending || !activeCell || pending.action.target.type !== 'mutate') {
       return;
     }
-    const view = await fetchModuleSlot(pending.mod, slot, {
-      cellRegion: activeCell.cellRegion,
-      runId: context?.runId,
-      missionId: context?.missionId,
-      repoPath: context?.repoPath,
-      branch: context?.branch,
-      state: context?.state,
-    });
-    const refreshedAction = findActionById(view, pending.action.target.actionId) ?? pending.action;
-    setPending({ mod: pending.mod, action: refreshedAction, view });
-    setActionStale(false);
-    setActionError(null);
-    setReloadTick((t) => t + 1);
+    try {
+      const view = await fetchModuleSlot(pending.mod, slot, {
+        cellRegion: activeCell.cellRegion,
+        runId: context?.runId,
+        missionId: context?.missionId,
+        repoPath: context?.repoPath,
+        branch: context?.branch,
+        state: context?.state,
+      });
+      const refreshedAction = findActionById(view, pending.action.target.actionId);
+      if (!refreshedAction) {
+        setActionStale(true);
+        setActionError('This action is no longer available on the refreshed view.');
+        return;
+      }
+      setPending({ mod: pending.mod, action: refreshedAction, view });
+      setActionStale(false);
+      setActionError(null);
+      setReloadTick((t) => t + 1);
+    } catch (err) {
+      setActionStale(true);
+      setActionError(err instanceof Error ? err.message : 'Failed to refresh module state.');
+    }
   }, [activeCell, context?.branch, context?.missionId, context?.repoPath, context?.runId, context?.state, pending, slot]);
 
   const handleSubmitAction = useCallback(
@@ -291,6 +323,9 @@ export function ModuleSlotHost({ slot, context }: ModuleSlotHostProps) {
           sourceMissionId: context?.missionId,
         });
         setPending(null);
+        if (res.statusMessage) {
+          setStatusNotice({ message: sanitizeDisplayText(res.statusMessage), tone: res.tone });
+        }
         if (res.refreshView) {
           setReloadTick((t) => t + 1);
         }
@@ -303,14 +338,22 @@ export function ModuleSlotHost({ slot, context }: ModuleSlotHostProps) {
           if (err.code === 'FRESH_AUTH_REQUIRED' || err.code === 'PASSKEY_REQUIRED') {
             try {
               if (Platform.OS === 'web' && typeof authAdapter.stepUpWeb === 'function') {
-                await authAdapter.stepUpWeb({
+                const outcome = await authAdapter.stepUpWeb({
                   requirePasskey: err.code === 'PASSKEY_REQUIRED',
-                  returnPath: typeof window !== 'undefined' ? window.location.pathname : '/ui/inbox',
+                  returnPath:
+                    typeof window !== 'undefined' && window.location?.pathname
+                      ? window.location.pathname
+                      : '/ui/inbox',
                 });
+                if (outcome === 'completed') {
+                  setActionError('Re-authenticated. Review details and confirm again.');
+                } else if (outcome === 'blocked') {
+                  setActionError('Step-up authentication was blocked or timed out.');
+                }
               } else {
                 await authAdapter.stepUp(pending.mod);
+                setActionError('Re-authenticated. Review details and confirm again.');
               }
-              setActionError('Re-authenticated. Review details and confirm again.');
             } catch (stepErr) {
               setActionError(stepErr instanceof Error ? stepErr.message : 'Step-up failed.');
             }
@@ -340,6 +383,58 @@ export function ModuleSlotHost({ slot, context }: ModuleSlotHostProps) {
 
   return (
     <View style={styles.stack}>
+      {statusNotice ? (
+        <View
+          style={[
+            styles.compactRow,
+            {
+              backgroundColor:
+                statusNotice.tone === 'danger'
+                  ? theme.dangerBg
+                  : statusNotice.tone === 'warn'
+                    ? theme.warnBg
+                    : statusNotice.tone === 'good'
+                      ? theme.okBg
+                      : theme.surfaceAlt,
+              borderColor:
+                statusNotice.tone === 'danger'
+                  ? theme.danger
+                  : statusNotice.tone === 'warn'
+                    ? theme.warn
+                    : statusNotice.tone === 'good'
+                      ? theme.ok
+                      : theme.border,
+            },
+          ]}
+        >
+          <Text style={[styles.compactText, { color: theme.text }]}>{statusNotice.message}</Text>
+          <Pressable accessibilityRole="button" onPress={() => setStatusNotice(null)}>
+            <Text style={[styles.openLink, { color: theme.primary }]}>Dismiss</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {pendingCellSwitch ? (
+        <View style={[styles.compactRow, { backgroundColor: theme.warnBg, borderColor: theme.warn }]}>
+          <Text style={[styles.compactText, { color: theme.warnText }]}>
+            Switch to PROD cell {sanitizeDisplayText(pendingCellSwitch.targetCell.displayName)}?
+          </Text>
+          <Pressable accessibilityRole="button" onPress={() => setPendingCellSwitch(null)}>
+            <Text style={[styles.openLink, { color: theme.text }]}>Cancel</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              const { targetCell, navigatePath } = pendingCellSwitch;
+              setPendingCellSwitch(null);
+              switchCell(targetCell.apiBaseUrl, queryClient);
+              setContextNotice(`Switched to ${sanitizeDisplayText(targetCell.displayName)}`);
+              router.push(navigatePath as never);
+            }}
+          >
+            <Text style={[styles.openLink, { color: theme.danger }]}>Switch &amp; Open</Text>
+          </Pressable>
+        </View>
+      ) : null}
       {visibleCards.map(({ cell, status, view }) => {
         const modId = cell.moduleId ?? cell.id;
         if (status === 'loading') {

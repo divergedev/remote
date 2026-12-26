@@ -12,6 +12,7 @@ jest.mock('expo-router', () => ({
   Slot: () => null,
 }));
 
+import { Platform } from 'react-native';
 import {
   authAdapter,
   computeTokenKey,
@@ -36,6 +37,7 @@ import {
   ModuleSlotHost,
   ParameterSheet,
   resolveModuleEndpointUrl,
+  resolveOpenCoreCellSwitch,
   scopeSlotContext,
   type ModuleBlock,
 } from '@divergedev/remote-plugin-modules';
@@ -439,6 +441,7 @@ describe('Stage 1.1 canonical v2.2 plugin-modules & spend module JSON fixture', 
       moduleId: 'spend-prod',
       plane: 'module',
       apiBaseUrl: 'https://spend.example.com',
+      webApiPath: '/ext/spend',
       boundCellIds: ['us-prod'],
       displayName: 'Task Spend',
     });
@@ -591,5 +594,320 @@ describe('Stage 1.1 adaptive 5-tab navigation & OpenAPI 3.0.3 guard', () => {
     expect(raw).not.toMatch(/^\s*allOf:/m);
     expect(raw).not.toMatch(/type:\s*\[/);
     expect(raw).not.toMatch(/^\s*additionalProperties:\s*true\b/m);
+  });
+});
+
+describe('Stage 1.2 P1 disclosures, step-up CTA, refresh error handling & cross-cell switch', () => {
+  it('resolveOpenCoreCellSwitch enforces boundCellIds and confirms non-prod to prod switches', () => {
+    const devCell = makeCell({
+      id: 'us-dev',
+      cellId: 'us-dev',
+      displayName: 'US Dev',
+      apiBaseUrl: 'https://dev.example.com',
+    });
+    const prodCell = makeCell({
+      id: 'us-prod',
+      cellId: 'us-prod',
+      displayName: 'US Production',
+      apiBaseUrl: 'https://prod.example.com',
+    });
+    const otherCell = makeCell({
+      id: 'eu-dev',
+      cellId: 'eu-dev',
+      displayName: 'EU Dev',
+      apiBaseUrl: 'https://eu-dev.example.com',
+    });
+    const mod = makeCell({
+      moduleId: 'spend',
+      plane: 'module',
+      apiBaseUrl: 'https://spend.example.com',
+      boundCellIds: ['us-dev', 'us-prod'],
+    });
+
+    expect(
+      resolveOpenCoreCellSwitch(mod, 'eu-dev', [devCell, prodCell, otherCell], devCell.apiBaseUrl),
+    ).toEqual({
+      status: 'blocked',
+      reason: 'Module is not authorized to switch to this cell.',
+    });
+    expect(
+      resolveOpenCoreCellSwitch(mod, 'us-prod', [devCell, prodCell, otherCell], devCell.apiBaseUrl),
+    ).toEqual({ status: 'confirm_prod', targetCell: prodCell });
+    expect(
+      resolveOpenCoreCellSwitch(mod, 'us-dev', [devCell, prodCell, otherCell], prodCell.apiBaseUrl),
+    ).toEqual({ status: 'switch', targetCell: devCell });
+    expect(
+      resolveOpenCoreCellSwitch(mod, 'us-dev', [devCell, prodCell, otherCell], devCell.apiBaseUrl),
+    ).toEqual({ status: 'same', targetCell: devCell });
+  });
+
+  it('ModuleScreen displays manifest-supplied sunsetAt/migrationMessage when absent on CellConfig', async () => {
+    const qc = new QueryClient();
+    const cell = makeCell();
+    cell.logicalKey = logicalKeyFor(cell);
+    const mod = makeCell({
+      moduleId: 'spend-prod',
+      plane: 'module',
+      apiBaseUrl: 'https://spend.example.com',
+      webApiPath: '/ext/spend',
+      boundCellIds: ['us-prod'],
+      displayName: 'Task Spend',
+    });
+    mod.logicalKey = logicalKeyFor(mod);
+    useSessionStore.getState().addOrUpdateCells([cell, mod], qc, cell.apiBaseUrl);
+
+    const origFetch = globalThis.fetch;
+    const tokenSpy = jest.spyOn(authAdapter, 'getValidAccessToken').mockResolvedValue('tok');
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/manifest')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json; charset=utf-8' },
+          text: async () =>
+            JSON.stringify({
+              contractVersion: 'remote.module.v1alpha1',
+              moduleId: 'spend-prod',
+              displayName: 'Task Spend',
+              cellRegion: 'us',
+              ownerTeam: 'finops',
+              sunsetAt: '2027-03-01',
+              migrationMessage: 'Migrate to Spend v2.',
+            }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json; charset=utf-8' },
+        text: async () =>
+          JSON.stringify({
+            title: 'Task Spend',
+            generatedAt: '2026-12-26T00:00:00Z',
+            blocks: [],
+          }),
+      };
+    }) as unknown as typeof fetch;
+
+    try {
+      const { getByText } = await render(
+        wrapQC(
+          <ModuleScreen
+            pluginId="ext"
+            path="spend-prod/overview"
+            params={{ moduleId: 'spend-prod', screenId: 'overview' }}
+          />,
+          qc,
+        ),
+      );
+      await waitFor(() => expect(getByText(/Deprecated \(sunset 2027-03-01\)/)).toBeTruthy());
+      expect(getByText(/Migrate to Spend v2\./)).toBeTruthy();
+    } finally {
+      tokenSpy.mockRestore();
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('ModuleScreen shows Verify & Retry step-up CTA on 403 PASSKEY_REQUIRED', async () => {
+    const qc = new QueryClient();
+    const cell = makeCell();
+    cell.logicalKey = logicalKeyFor(cell);
+    const mod = makeCell({
+      moduleId: 'spend-prod',
+      plane: 'module',
+      apiBaseUrl: 'https://spend.example.com',
+      webApiPath: '/ext/spend',
+      boundCellIds: ['us-prod'],
+      displayName: 'Task Spend',
+    });
+    mod.logicalKey = logicalKeyFor(mod);
+    useSessionStore.getState().addOrUpdateCells([cell, mod], qc, cell.apiBaseUrl);
+
+    const origFetch = globalThis.fetch;
+    const tokenSpy = jest.spyOn(authAdapter, 'getValidAccessToken').mockResolvedValue('tok');
+    const stepUpSpy = jest.spyOn(authAdapter, 'stepUp').mockResolvedValue(null);
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/manifest')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json; charset=utf-8' },
+          text: async () =>
+            JSON.stringify({
+              contractVersion: 'remote.module.v1alpha1',
+              moduleId: 'spend-prod',
+              displayName: 'Task Spend',
+              cellRegion: 'us',
+              ownerTeam: 'finops',
+            }),
+        };
+      }
+      return {
+        ok: false,
+        status: 403,
+        headers: { get: () => 'application/json; charset=utf-8' },
+        text: async () => JSON.stringify({ code: 'PASSKEY_REQUIRED', message: 'Passkey needed' }),
+      };
+    }) as unknown as typeof fetch;
+
+    try {
+      const { getByLabelText, getByText } = await render(
+        wrapQC(
+          <ModuleScreen
+            pluginId="ext"
+            path="spend-prod/overview"
+            params={{ moduleId: 'spend-prod', screenId: 'overview' }}
+          />,
+          qc,
+        ),
+      );
+      await waitFor(() => expect(getByText('Verify & Retry')).toBeTruthy());
+      await fireEvent.press(getByLabelText('Verify identity for Task Spend'));
+      expect(stepUpSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      stepUpSpy.mockRestore();
+      tokenSpy.mockRestore();
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('ModuleSlotHost handles refresh failures without unhandled rejection and checks stepUpWeb outcome', async () => {
+    const qc = new QueryClient();
+    const cell = makeCell();
+    cell.logicalKey = logicalKeyFor(cell);
+    const mod = makeCell({
+      moduleId: 'spend-prod',
+      plane: 'module',
+      apiBaseUrl: 'https://spend.example.com',
+      webApiPath: '/ext/spend',
+      boundCellIds: ['us-prod'],
+      displayName: 'Task Spend',
+    });
+    mod.logicalKey = logicalKeyFor(mod);
+    useSessionStore.getState().addOrUpdateCells([cell, mod], qc, cell.apiBaseUrl);
+
+    const origFetch = globalThis.fetch;
+    const origStepUpWeb = authAdapter.stepUpWeb;
+    const origPlatform = Platform.OS;
+    const tokenSpy = jest.spyOn(authAdapter, 'getValidAccessToken').mockResolvedValue('tok');
+    let failSlotRefresh = false;
+    let actionMode: 'passkey' | 'stale' = 'passkey';
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/slot')) {
+        if (failSlotRefresh) {
+          return {
+            ok: false,
+            status: 503,
+            headers: { get: () => 'application/json; charset=utf-8' },
+            text: async () => JSON.stringify({ code: 'INTERNAL', message: 'Upstream down' }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json; charset=utf-8' },
+          text: async () =>
+            JSON.stringify({
+              title: 'Spend Slot',
+              generatedAt: '2026-12-26T00:00:00Z',
+              viewEtag: 'etag-1',
+              blocks: [
+                {
+                  id: 'act',
+                  type: 'actions',
+                  actions: [
+                    {
+                      id: 'adj',
+                      label: 'Adjust Cap',
+                      tone: 'neutral',
+                      target: {
+                        type: 'mutate',
+                        actionId: 'adj',
+                        actionClass: 'operate',
+                        confirm: 'slide_with_reason',
+                        confirmTitle: 'Adjust?',
+                        confirmSummary: 'Cap $10',
+                      },
+                    },
+                  ],
+                },
+              ],
+            }),
+        };
+      }
+      if (actionMode === 'passkey') {
+        return {
+          ok: false,
+          status: 403,
+          headers: { get: () => 'application/json; charset=utf-8' },
+          text: async () => JSON.stringify({ code: 'PASSKEY_REQUIRED', message: 'Passkey required' }),
+        };
+      }
+      return {
+        ok: false,
+        status: 409,
+        headers: { get: () => 'application/json; charset=utf-8' },
+        text: async () => JSON.stringify({ code: 'VIEW_STALE', message: 'stale' }),
+      };
+    }) as unknown as typeof fetch;
+
+    Object.defineProperty(Platform, 'OS', { value: 'web', configurable: true });
+    authAdapter.stepUpWeb = jest.fn(async () => 'blocked' as const);
+    let fakeNow = Date.now();
+    const dateNowSpy = jest.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+
+    const confirmViaWebSlide = async (
+      view: Awaited<ReturnType<typeof render>>,
+      btnLabel: string,
+    ) => {
+      await fireEvent.press(view.getByLabelText(`Adjust?: ${btnLabel}`));
+      fakeNow += 1000;
+      await fireEvent.press(view.getByLabelText(`Press again to confirm: ${btnLabel}`));
+    };
+
+    try {
+      const view = await render(
+        wrapQC(<ModuleSlotHost slot="run_detail_links" context={{ runId: 'r1' }} />, qc),
+      );
+      await waitFor(() => expect(view.getByText('Adjust Cap')).toBeTruthy());
+      await fireEvent.press(view.getByText('Adjust Cap'));
+      await waitFor(() => expect(view.getByText('Adjust?')).toBeTruthy());
+
+      // 1) stepUpWeb returning 'blocked' shows blocked message (not Re-authenticated).
+      await fireEvent.changeText(view.getByLabelText('Reason'), 'Testing step-up');
+      await confirmViaWebSlide(view, 'Adjust Cap');
+      await waitFor(() =>
+        expect(view.getByText('Step-up authentication was blocked or timed out.')).toBeTruthy(),
+      );
+
+      // 2) VIEW_STALE followed by 503 on Refresh state shows inline error without throwing.
+      actionMode = 'stale';
+      failSlotRefresh = true;
+      await confirmViaWebSlide(view, 'Adjust Cap');
+      await waitFor(() => expect(view.getByLabelText('Refresh state')).toBeTruthy());
+      await fireEvent.press(view.getByLabelText('Refresh state'));
+      await waitFor(() => expect(view.getByText('Upstream down')).toBeTruthy());
+    } finally {
+      dateNowSpy.mockRestore();
+      Object.defineProperty(Platform, 'OS', { value: origPlatform, configurable: true });
+      authAdapter.stepUpWeb = origStepUpWeb;
+      tokenSpy.mockRestore();
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('QrPairModal sets selectable=false on pairing JSON when orgPolicy.disableClipboard is true', async () => {
+    const qc = new QueryClient();
+    const cell = makeCell();
+    useSessionStore.getState().addOrUpdateCell(cell, qc, true);
+    useSessionStore.getState().setOrgPolicy({ disableClipboard: true });
+    const { getByText } = await render(
+      <QrPairModal open onClose={jest.fn()} defaultRegion="us" defaultDisplayName="US" />,
+    );
+    const jsonText = getByText(/"apiUrl"/);
+    expect(jsonText.props.selectable).toBe(false);
+    useSessionStore.getState().setOrgPolicy({});
   });
 });

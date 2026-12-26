@@ -11,11 +11,13 @@ export {
   isValidModuleScreenId,
   isValidCoreTargetId,
   generateIdempotencyKey,
+  resolveOpenCoreCellSwitch,
   fetchModuleManifest,
   fetchModuleSlot,
   fetchModuleScreen,
   invokeModuleAction,
   type ModuleFetchOptions,
+  type OpenCoreCellSwitchResult,
 } from './client';
 export { ChartBlockView, maxPoolPoints } from './components/ChartBlock';
 export { FilterBarBlockView } from './components/FilterBarBlock';

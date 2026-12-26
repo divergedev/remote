@@ -108,13 +108,12 @@ export function ChartBlockView({ block }: ChartBlockViewProps) {
   return (
     <View
       accessible={false}
-      accessibilityLabel={a11ySummary}
       style={[
         styles.card,
         { backgroundColor: theme.surface, borderColor: theme.border },
       ]}
     >
-      <View style={styles.headerRow}>
+      <View accessible={true} accessibilityLabel={a11ySummary} style={styles.headerRow}>
         {heading ? <Text style={[styles.title, { color: theme.text }]}>{heading}</Text> : <View />}
         {stats ? (
           <Text style={[styles.statsText, { color: theme.textMuted }]} numberOfLines={1}>

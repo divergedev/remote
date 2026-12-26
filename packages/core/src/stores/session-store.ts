@@ -78,6 +78,7 @@ export interface SessionState {
   privacyVeilVisible: boolean;
   biometricLocked: boolean;
   lastBackgroundedAt: number | null;
+  contextNotice: string | null;
   lastError: ParsedConvergeError | null;
   errorsByKey: Record<string, ParsedConvergeError>;
   moduleAuthStatus: Record<string, ModuleAuthStatus>;
@@ -96,6 +97,7 @@ export interface SessionState {
   markBackgrounded: (atMs: number) => void;
   markForegrounded: (atMs: number, requiresBiometrics: boolean) => void;
   setLastError: (err: ParsedConvergeError | null) => void;
+  setContextNotice: (msg: string | null) => void;
   getErrorForKey: (key: string) => ParsedConvergeError | null;
   clearErrorForKey: (key: string) => void;
   setModuleAuthStatus: (logicalKey: string, status: ModuleAuthStatus) => void;
@@ -116,6 +118,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   privacyVeilVisible: false,
   biometricLocked: false,
   lastBackgroundedAt: null,
+  contextNotice: null,
   lastError: null,
   errorsByKey: emptyMap<ParsedConvergeError>(),
   moduleAuthStatus: emptyMap<ModuleAuthStatus>(),
@@ -292,6 +295,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       principalId: null,
       sessionEpoch: s.sessionEpoch + 1,
       lastError: null,
+      contextNotice: null,
       errorsByKey: emptyMap<ParsedConvergeError>(),
       moduleAuthStatus: emptyMap<ModuleAuthStatus>(),
       biometricLocked: false,
@@ -309,6 +313,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   setBiometricLocked(locked) {
     set({ biometricLocked: locked });
+  },
+
+  setContextNotice(msg) {
+    set({ contextNotice: msg });
   },
 
   markBackgrounded(atMs) {

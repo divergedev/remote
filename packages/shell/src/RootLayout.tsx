@@ -61,6 +61,8 @@ function RemoteShellInner() {
 
   const activeCellUrl = useSessionStore((s) => s.activeCellUrl);
   const sessionEpoch = useSessionStore((s) => s.sessionEpoch);
+  const storeContextNotice = useSessionStore((s) => s.contextNotice);
+  const setStoreContextNotice = useSessionStore((s) => s.setContextNotice);
   const privacyVeilVisible = useSessionStore((s) => s.privacyVeilVisible);
   const biometricLocked = useSessionStore((s) => s.biometricLocked);
   const markBackgrounded = useSessionStore((s) => s.markBackgrounded);
@@ -77,6 +79,16 @@ function RemoteShellInner() {
       setContextNotice(null);
     }, CONTEXT_NOTICE_DURATION_MS);
   };
+
+  useEffect(() => {
+    if (!storeContextNotice) {
+      return;
+    }
+    const t = setTimeout(() => {
+      setStoreContextNotice(null);
+    }, CONTEXT_NOTICE_DURATION_MS);
+    return () => clearTimeout(t);
+  }, [setStoreContextNotice, storeContextNotice]);
 
   useEffect(() => {
     return () => {
@@ -234,7 +246,7 @@ function RemoteShellInner() {
           <Stack.Screen name="runs/[id]" options={{ title: 'Run Workbench' }} />
           <Stack.Screen name="incidents/[id]" options={{ title: 'Incident War Room' }} />
         </Stack>
-        {contextNotice && !deepLinkError ? (
+        {(contextNotice || storeContextNotice) && !deepLinkError ? (
           <View
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
@@ -248,12 +260,15 @@ function RemoteShellInner() {
             ]}
           >
             <Text numberOfLines={2} style={[styles.deepLinkToastText, { color: theme.text }]}>
-              {contextNotice}
+              {contextNotice ?? storeContextNotice}
             </Text>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Dismiss context switch notice"
-              onPress={() => setContextNotice(null)}
+              onPress={() => {
+                setContextNotice(null);
+                setStoreContextNotice(null);
+              }}
               style={styles.deepLinkDismiss}
             >
               <Text style={[styles.deepLinkDismissText, { color: theme.primary }]}>Dismiss</Text>
