@@ -44,6 +44,7 @@ function ConvergeSessionBanner() {
       <ConnectionBanner
         error={priorityError}
         extraErrors={extraErrors}
+        actionLabelOverride="Ops"
         onAction={() => router.push('/(tabs)/ops' as never)}
       />
     );

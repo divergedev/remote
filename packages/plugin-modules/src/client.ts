@@ -1,12 +1,15 @@
 import { Platform } from 'react-native';
 import {
   authAdapter,
+  checkTextForSensitiveData,
+  isValidWebApiPath,
   PLUGIN_SEGMENT_RE,
   sanitizeDisplayText,
   type CellConfig,
   type ModuleContextScope,
 } from '@divergedev/remote-core';
 import {
+  ALLOWED_SLOT_STATES,
   MAX_MODULE_RESPONSE_BYTES,
   MODULE_CONTRACT_VERSION,
   REMOTE_CLIENT_VERSION,
@@ -17,13 +20,16 @@ import {
   type ManifestResponse,
   type ModuleErrorBody,
   type ModulePlatform,
+  type ModuleSlotName,
   type SlotContext,
+  type SlotRunState,
   type ViewResponse,
 } from './types';
 
 export const CORE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 const JSON_CT_RE = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
+const SLOT_STATE_SET = new Set<string>(ALLOWED_SLOT_STATES);
 
 export class ModuleApiError extends Error {
   readonly status: number;
@@ -61,7 +67,8 @@ export function defaultClientInfo(): ClientInfo {
 
 /**
  * Resolves the endpoint URL for a module action.
- * On Web, routes exclusively through the same-origin BFF proxy (`cell.webApiPath`).
+ * On Web, routes exclusively through the same-origin BFF proxy (`cell.webApiPath`),
+ * strictly validated against WEB_API_PATH_RE.
  * On Native, calls `cell.apiBaseUrl` directly with a module-scoped Bearer token.
  */
 export function resolveModuleEndpointUrl(
@@ -73,10 +80,10 @@ export function resolveModuleEndpointUrl(
   const suffix = `/v1alpha1/${endpoint}`;
   if (isWeb) {
     const path = (cell.webApiPath ?? '').trim().replace(/\/+$/, '');
-    if (!path || !path.startsWith('/ext/')) {
+    if (!path || !isValidWebApiPath(path)) {
       throw new ModuleApiError(0, {
         code: 'PERMISSION_DENIED',
-        message: 'This module does not expose a Web /ext/ proxy route.',
+        message: 'This module does not expose a valid Web /ext/ proxy route.',
       });
     }
     const base = webOrigin || (typeof window !== 'undefined' ? window.location.origin : '');
@@ -112,6 +119,10 @@ export function isAllowedModuleExternalUrl(rawUrl: string, allowedOrigins?: stri
   });
 }
 
+/**
+ * Filters SlotContext by module contextScopes, enforces the closed state enum,
+ * and DLP-scrubs repoPath/branch before leaving the device.
+ */
 export function scopeSlotContext(
   ctx: SlotContext,
   allowedScopes?: ModuleContextScope[],
@@ -126,13 +137,13 @@ export function scopeSlotContext(
   if (ctx.missionId) {
     out.missionId = ctx.missionId;
   }
-  if (ctx.state) {
-    out.state = ctx.state;
+  if (ctx.state && SLOT_STATE_SET.has(ctx.state)) {
+    out.state = ctx.state as SlotRunState;
   }
-  if (ctx.repoPath && scopes.has('repo_path')) {
+  if (ctx.repoPath && scopes.has('repo_path') && checkTextForSensitiveData(ctx.repoPath).length === 0) {
     out.repoPath = ctx.repoPath;
   }
-  if (ctx.branch && scopes.has('branch')) {
+  if (ctx.branch && scopes.has('branch') && checkTextForSensitiveData(ctx.branch).length === 0) {
     out.branch = ctx.branch;
   }
   return out;
@@ -147,11 +158,24 @@ export function isValidCoreTargetId(id: string): boolean {
 }
 
 export function generateIdempotencyKey(): string {
-  const c = globalThis.crypto as { randomUUID?: () => string } | undefined;
+  const c = globalThis.crypto as {
+    randomUUID?: () => string;
+    getRandomValues?: (arr: Uint8Array) => Uint8Array;
+  } | undefined;
   if (c && typeof c.randomUUID === 'function') {
     return c.randomUUID();
   }
-  return `idem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  if (c && typeof c.getRandomValues === 'function') {
+    const bytes = c.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  throw new ModuleApiError(0, {
+    code: 'INTERNAL',
+    message: 'Cryptographic RNG unavailable to mint idempotency key.',
+  });
 }
 
 async function readBoundedText(res: Response, maxBytes: number): Promise<string> {
@@ -244,24 +268,45 @@ async function postModuleJson<T>(
       opts.signal.addEventListener('abort', abortFromCaller, { once: true });
     }
   }
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
 
+  let text: string;
   let res: Response;
   try {
     res = await fetchFn(url, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
-      credentials: isWeb ? 'include' : 'omit',
+      credentials: isWeb ? 'same-origin' : 'omit',
       redirect: 'error',
       signal: controller.signal,
     });
+    // Keep AbortController timer active across full streamed body read to block slow-drip DoS.
+    const abortRace = new Promise<never>((_, reject) => {
+      if (controller.signal.aborted) {
+        reject(new Error('AbortError'));
+        return;
+      }
+      controller.signal.addEventListener(
+        'abort',
+        () => reject(new Error('AbortError')),
+        { once: true },
+      );
+    });
+    text = await Promise.race([readBoundedText(res, MAX_MODULE_RESPONSE_BYTES), abortRace]);
   } catch (err) {
-    if ((err as { name?: string })?.name === 'AbortError') {
+    if (timedOut || (err as { name?: string })?.name === 'AbortError' || (err as Error)?.message === 'AbortError') {
       throw new ModuleApiError(504, {
         code: 'INTERNAL',
         message: 'Module request timed out.',
       });
+    }
+    if (err instanceof ModuleApiError) {
+      throw err;
     }
     throw new ModuleApiError(0, {
       code: 'INTERNAL',
@@ -272,9 +317,8 @@ async function postModuleJson<T>(
     opts.signal?.removeEventListener('abort', abortFromCaller);
   }
 
-  const text = await readBoundedText(res, MAX_MODULE_RESPONSE_BYTES);
   const ct = (res.headers?.get?.('content-type') ?? '').trim();
-  if (ct && !JSON_CT_RE.test(ct)) {
+  if (!ct || !JSON_CT_RE.test(ct)) {
     throw new ModuleApiError(res.status || 502, {
       code: 'INVALID_ARGUMENT',
       message: 'Module returned non-JSON Content-Type.',
@@ -331,7 +375,7 @@ export async function fetchModuleManifest(
 
 export async function fetchModuleSlot(
   cell: CellConfig,
-  slot: string,
+  slot: ModuleSlotName,
   context: SlotContext,
   opts?: ModuleFetchOptions,
 ): Promise<ViewResponse> {

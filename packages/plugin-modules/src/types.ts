@@ -1,6 +1,18 @@
-export type ModuleTone = 'neutral' | 'ok' | 'warn' | 'danger';
+export type ModuleTone = 'neutral' | 'good' | 'warn' | 'danger';
 export type ModulePlatform = 'ios' | 'android' | 'web';
-export type ModuleRiskClass = 'operate' | 'emergency_stop';
+export type ModuleActionClass = 'approval' | 'emergency_stop' | 'operate';
+export type ModuleSlotName =
+  | 'inbox_sections'
+  | 'run_detail_links'
+  | 'mission_detail_links'
+  | 'ops_sections';
+export type SlotRunState =
+  | 'queued'
+  | 'running'
+  | 'waiting_human'
+  | 'paused'
+  | 'failed'
+  | 'succeeded';
 
 export type ModuleErrorCode =
   | 'INVALID_ARGUMENT'
@@ -9,6 +21,7 @@ export type ModuleErrorCode =
   | 'NOT_FOUND'
   | 'VIEW_STALE'
   | 'CONFIRM_MISMATCH'
+  | 'IDEMPOTENCY_KEY_CONFLICT'
   | 'FRESH_AUTH_REQUIRED'
   | 'PASSKEY_REQUIRED'
   | 'VALIDATION_ERROR'
@@ -39,7 +52,7 @@ export interface ManifestResponse {
   sunsetAt?: string;
   migrationMessage?: string;
   tab?: ManifestTab;
-  slots?: string[];
+  slots?: ModuleSlotName[];
   allowedLinkOrigins?: string[];
 }
 
@@ -49,7 +62,7 @@ export interface SlotContext {
   missionId?: string;
   repoPath?: string;
   branch?: string;
-  state?: string;
+  state?: SlotRunState;
 }
 
 export interface FilterOption {
@@ -57,39 +70,39 @@ export interface FilterOption {
   value: string;
 }
 
-export interface SegmentedFilterControl {
-  kind: 'segmented';
-  key: string;
+export interface ChipGroupFilterControl {
+  type: 'chip_group';
+  name: string;
   label: string;
   value?: string;
   options: FilterOption[];
 }
 
 export interface SelectFilterControl {
-  kind: 'select';
-  key: string;
+  type: 'select';
+  name: string;
   label: string;
   value?: string;
   options: FilterOption[];
 }
 
-export interface SearchFilterControl {
-  kind: 'search';
-  key: string;
+export interface TextFilterControl {
+  type: 'text';
+  name: string;
   label: string;
   value?: string;
   placeholder?: string;
 }
 
 export type FilterControl =
-  | SegmentedFilterControl
+  | ChipGroupFilterControl
   | SelectFilterControl
-  | SearchFilterControl;
+  | TextFilterControl;
 
-export interface ActionParameter {
-  key: string;
+export interface ActionInput {
+  name: string;
   label: string;
-  inputType: 'number' | 'text' | 'select';
+  type: 'number' | 'text' | 'select';
   required?: boolean;
   defaultValue?: string;
   placeholder?: string;
@@ -98,46 +111,55 @@ export interface ActionParameter {
   options?: FilterOption[];
 }
 
-export interface OpenScreenActionTarget {
-  kind: 'open_screen';
-  label: string;
+export interface OpenLinkTarget {
+  type: 'open_link';
+  url: string;
+}
+
+export interface NavigateTarget {
+  type: 'navigate';
   screenId: string;
   params?: Record<string, string>;
 }
 
-export interface OpenCoreActionTarget {
-  kind: 'open_core';
-  label: string;
-  target: 'run' | 'mission' | 'incident';
-  id: string;
+export interface OpenCoreTarget {
+  type: 'open_core';
+  kind: 'run' | 'mission' | 'inbox' | 'ops';
+  id?: string;
+  cellId?: string;
 }
 
-export interface OpenExternalActionTarget {
-  kind: 'open_external';
-  label: string;
-  url: string;
-}
-
-export interface MutateActionTarget {
-  kind: 'mutate';
-  label: string;
+export interface MutateTarget {
+  type: 'mutate';
   actionId: string;
-  tone?: ModuleTone;
-  riskClass?: ModuleRiskClass;
+  actionClass?: ModuleActionClass;
   params?: Record<string, string>;
-  inputs?: ActionParameter[];
+  confirm: 'slide' | 'slide_with_reason';
   confirmTitle: string;
   confirmSummary: string;
-  requireReason?: boolean;
+  reasonPlaceholder?: string;
+  inputs?: ActionInput[];
+  requireFreshAuthMinutes?: number;
   requirePasskeyAmr?: boolean;
-  maxAgeMinutes?: number;
 }
 
-export type ActionTarget =
-  | OpenScreenActionTarget
-  | OpenCoreActionTarget
-  | OpenExternalActionTarget
-  | MutateActionTarget;
+export type NonMutateActionTarget = OpenLinkTarget | NavigateTarget | OpenCoreTarget;
+export type ActionTarget = NonMutateActionTarget | MutateTarget;
+
+export interface ActionItem {
+  id: string;
+  label: string;
+  tone?: ModuleTone;
+  target: ActionTarget;
+}
+
+export interface AlertBlock {
+  id?: string;
+  type: 'alert';
+  tone: ModuleTone;
+  title: string;
+  body: string;
+}
 
 export interface MetricItem {
   label: string;
@@ -146,21 +168,66 @@ export interface MetricItem {
   tone?: ModuleTone;
 }
 
-export interface MetricRowBlock {
-  type: 'metric_row';
+export interface MetricsBlock {
+  id?: string;
+  type: 'metrics';
   items: MetricItem[];
 }
 
-export interface KeyValueItem {
-  key: string;
-  value: string;
+export interface ChartPoint {
+  label: string;
+  value: number | null;
   tone?: ModuleTone;
 }
 
-export interface KeyValueListBlock {
-  type: 'key_value_list';
-  title?: string;
-  items: KeyValueItem[];
+export interface ChartBlock {
+  id?: string;
+  type: 'chart';
+  variant: 'sparkline' | 'bar';
+  heading?: string;
+  unit?: string;
+  unitPosition?: 'prefix' | 'suffix';
+  baseline?: 'zero' | 'auto';
+  points: ChartPoint[];
+}
+
+export interface FilterBarBlock {
+  id?: string;
+  type: 'filter_bar';
+  submitScreenId: string;
+  controls: FilterControl[];
+}
+
+export interface KvPair {
+  key: string;
+  value: string;
+  tone?: ModuleTone;
+  copyable?: boolean;
+}
+
+export interface KvListBlock {
+  id?: string;
+  type: 'kv_list';
+  heading?: string;
+  pairs: KvPair[];
+}
+
+export interface ItemListRow {
+  id: string;
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  tone?: ModuleTone;
+  onTap?: NonMutateActionTarget;
+}
+
+export interface ItemListBlock {
+  id?: string;
+  type: 'item_list';
+  heading?: string;
+  truncated?: boolean;
+  totalCount?: number;
+  rows: ItemListRow[];
 }
 
 export interface TableColumn {
@@ -172,80 +239,42 @@ export interface TableColumn {
 export interface TableRow {
   id: string;
   cells: Record<string, string>;
-  action?: ActionTarget;
 }
 
 export interface TableBlock {
+  id?: string;
   type: 'table';
-  title?: string;
+  heading?: string;
+  truncated?: boolean;
+  totalCount?: number;
   columns: TableColumn[];
   rows: TableRow[];
 }
 
-export interface TimelineEvent {
-  id: string;
-  title: string;
-  detail?: string;
-  timestamp: string;
-  tone?: ModuleTone;
+export interface LogSnippetBlock {
+  id?: string;
+  type: 'log_snippet';
+  heading?: string;
+  lines: string[];
+  allowCopy?: boolean;
 }
 
-export interface TimelineBlock {
-  type: 'timeline';
-  title?: string;
-  events: TimelineEvent[];
-}
-
-export interface CalloutBlock {
-  type: 'callout';
-  tone: ModuleTone;
-  title?: string;
-  message: string;
-}
-
-export interface ActionBarBlock {
-  type: 'action_bar';
-  actions: ActionTarget[];
-}
-
-export interface EmptyStateBlock {
-  type: 'empty_state';
-  title: string;
-  description?: string;
-  action?: ActionTarget;
-}
-
-export interface ChartSeries {
-  id: string;
-  label: string;
-  tone?: ModuleTone;
-  values: number[];
-}
-
-export interface ChartBlock {
-  type: 'chart';
-  title?: string;
-  variant: 'line' | 'bar' | 'sparkline';
-  labels: string[];
-  series: ChartSeries[];
-  unit?: string;
-}
-
-export interface FilterBarBlock {
-  type: 'filter_bar';
-  controls: FilterControl[];
+export interface ActionsBlock {
+  id?: string;
+  type: 'actions';
+  actions: ActionItem[];
 }
 
 export type ModuleBlock =
-  | MetricRowBlock
-  | KeyValueListBlock
-  | TableBlock
-  | TimelineBlock
-  | CalloutBlock
-  | ActionBarBlock
-  | EmptyStateBlock
+  | AlertBlock
+  | MetricsBlock
   | ChartBlock
-  | FilterBarBlock;
+  | FilterBarBlock
+  | KvListBlock
+  | ItemListBlock
+  | TableBlock
+  | LogSnippetBlock
+  | ActionsBlock;
 
 export interface ViewResponse {
   title: string;
@@ -286,16 +315,32 @@ export interface ModuleErrorBody {
 }
 
 export const SUPPORTED_BLOCK_TYPES: readonly ModuleBlock['type'][] = [
-  'metric_row',
-  'key_value_list',
-  'table',
-  'timeline',
-  'callout',
-  'action_bar',
-  'empty_state',
+  'alert',
+  'metrics',
   'chart',
   'filter_bar',
+  'kv_list',
+  'item_list',
+  'table',
+  'log_snippet',
+  'actions',
 ] as const;
+
+export const ALLOWED_SLOT_STATES: readonly SlotRunState[] = [
+  'queued',
+  'running',
+  'waiting_human',
+  'paused',
+  'failed',
+  'succeeded',
+] as const;
+
+export const RESERVED_ROUTER_KEYS = new Set([
+  'pluginId',
+  'path',
+  'screen',
+  'params',
+]);
 
 export const MAX_MODULE_RESPONSE_BYTES = 64 * 1024;
 export const MODULE_CONTRACT_VERSION = 'remote.module.v1alpha1';

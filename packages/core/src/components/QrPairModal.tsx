@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { encode } from 'uqr';
+import { useSessionStore } from '../stores/session-store';
 import { useTheme } from '../theme/tokens';
 
 export { buildPairingBundlePayload } from '../api/pairing';
@@ -102,6 +103,7 @@ export function QrPairModal({
   defaultDisplayName = '',
 }: QrPairModalProps) {
   const theme = useTheme();
+  const disableClipboard = useSessionStore((s) => Boolean(s.orgPolicy.disableClipboard));
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
@@ -174,6 +176,9 @@ export function QrPairModal({
   }, [open, onClose]);
 
   const handleCopy = async () => {
+    if (disableClipboard) {
+      return;
+    }
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
       try {
         await navigator.clipboard.writeText(payloadJson);
@@ -232,7 +237,7 @@ export function QrPairModal({
               </Text>
             </View>
 
-            {Platform.OS === 'web' ? (
+            {Platform.OS === 'web' && !disableClipboard ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => void handleCopy()}
@@ -242,6 +247,10 @@ export function QrPairModal({
                   {copied ? 'Copied Pairing JSON' : 'Copy Pairing JSON'}
                 </Text>
               </Pressable>
+            ) : Platform.OS === 'web' && disableClipboard ? (
+              <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                Clipboard copy disabled by organization policy.
+              </Text>
             ) : null}
           </ScrollView>
         </View>

@@ -633,6 +633,17 @@ export function validateAuthDiscovery(
   }
 
   const apiBaseUrl = doc.apiBaseUrl?.trim() ? normalizeOriginUrl(doc.apiBaseUrl, opts) : normalizeOriginUrl(fallbackApiBaseUrl, opts);
+  if (doc.supportUrl !== undefined && doc.supportUrl !== null && String(doc.supportUrl).trim() !== '') {
+    let su: URL;
+    try {
+      su = new URL(String(doc.supportUrl).trim());
+    } catch {
+      throw new Error('/auth/config field "supportUrl" must be a valid HTTPS URL.');
+    }
+    if (su.protocol !== 'https:' || su.username || su.password) {
+      throw new Error('/auth/config field "supportUrl" must use HTTPS without embedded credentials.');
+    }
+  }
   const webBaseUrl = doc.webBaseUrl?.trim() ? normalizeOriginUrl(doc.webBaseUrl, opts) : apiBaseUrl;
 
   const rawRedirect = (
@@ -872,6 +883,9 @@ export async function discoverV3OrgBundle(
 
     const resolvedModules = await Promise.all(
       (bundle.modules ?? []).map(async (m): Promise<CellConfig> => {
+        if (coreOrigins.has(new URL(m.apiUrl).origin.toLowerCase())) {
+          throw new Error(`Module "${m.moduleId}" apiUrl must not match a Converge/Diverge cell origin.`);
+        }
         if (m.boundCellIds && m.boundCellIds.length > 0) {
           for (const rawId of m.boundCellIds) {
             const targetCell = cellById.get(rawId.trim().toLowerCase());

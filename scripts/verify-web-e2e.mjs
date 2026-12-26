@@ -445,7 +445,8 @@ const server = http.createServer((req, res) => {
     rel === 'ops' ||
     rel === 'pair' ||
     /^missions\/[^/.]+$/.test(rel) ||
-    /^runs\/[^/.]+$/.test(rel)
+    /^runs\/[^/.]+$/.test(rel) ||
+    /^p\/[a-z0-9-]+(?:\/[a-z0-9._-]+)*$/.test(rel)
   ) {
     rel = 'index.html';
   }
@@ -673,6 +674,26 @@ try {
   );
   report.checks.mobile375NoOverflow = mobile375Overflow;
   await runAxe(page, 'mobile-375-inbox');
+
+  // 7. Stage 1.1 /p/core/more, /p/core/doctor, and desktop CommandPalette check
+  await collectCsp();
+  await page.goto(`${baseUrl}p/core/more`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(300);
+  report.checks.coreMoreRendered = (await page.textContent('body')).includes('Ops & Safety');
+  await runAxe(page, 'mobile-core-more');
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await collectCsp();
+  await page.goto(`${baseUrl}p/core/doctor`, { waitUntil: 'networkidle' });
+  await page.waitForTimeout(300);
+  report.checks.coreDoctorRendered = (await page.textContent('body')).includes('Connection Doctor');
+  await runAxe(page, 'desktop-core-doctor');
+
+  await page.keyboard.press('Control+k');
+  await page.waitForTimeout(200);
+  report.checks.commandPaletteOpened = (await page.textContent('body')).includes('Search commands') ||
+    (await page.getByLabel('Search commands').count()) > 0;
+  await page.keyboard.press('Escape');
 
   await collectCsp();
   report.storage = await page.evaluate(async () => {

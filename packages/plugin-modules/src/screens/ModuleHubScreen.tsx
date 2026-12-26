@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import {
+  authAdapter,
   logicalKeyFor,
   sanitizeDisplayText,
   useSessionStore,
@@ -23,6 +24,7 @@ export function ModuleHubScreen() {
   const moduleAuthStatus = useSessionStore((s) => s.moduleAuthStatus);
   const setModuleAuthStatus = useSessionStore((s) => s.setModuleAuthStatus);
   const [manifests, setManifests] = useState<Record<string, ManifestResponse>>({});
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     if (modules.length === 0) {
@@ -56,11 +58,22 @@ export function ModuleHubScreen() {
       cancelled = true;
       controller.abort();
     };
-  }, [modules, setModuleAuthStatus]);
+  }, [modules, setModuleAuthStatus, tick]);
 
   const openModule = (mod: CellConfig, screenId = 'overview') => {
     const modId = mod.moduleId ?? mod.id;
-    router.push(`/p/modules/${encodeURIComponent(modId)}/${encodeURIComponent(screenId)}` as never);
+    router.push(`/p/ext/${encodeURIComponent(modId)}/${encodeURIComponent(screenId)}` as never);
+  };
+
+  const handleSignIn = async (mod: CellConfig) => {
+    const lKey = mod.logicalKey || logicalKeyFor(mod);
+    try {
+      await authAdapter.signIn(mod);
+      setModuleAuthStatus(lKey, 'connected');
+      setTick((t) => t + 1);
+    } catch {
+      setModuleAuthStatus(lKey, 'needs_sign_in');
+    }
   };
 
   return (
@@ -141,6 +154,16 @@ export function ModuleHubScreen() {
               <Text style={[styles.meta, { color: theme.textMuted }]}>
                 Owner: {sanitizeDisplayText(m?.ownerTeam ?? mod.ownerTeam ?? 'Unspecified')} · {sanitizeDisplayText(mod.cellRegion)}
               </Text>
+              {status === 'needs_sign_in' && Platform.OS !== 'web' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Sign in to ${sanitizeDisplayText(m?.displayName ?? mod.displayName)}`}
+                  onPress={() => void handleSignIn(mod)}
+                  style={[styles.signInBtn, { backgroundColor: theme.primary, borderColor: theme.primary }]}
+                >
+                  <Text style={[styles.signInText, { color: theme.primaryText }]}>Sign in</Text>
+                </Pressable>
+              ) : null}
               {m?.sunsetAt ? (
                 <View style={[styles.sunsetBox, { backgroundColor: theme.warnBg, borderColor: theme.warn }]}>
                   <Text style={[styles.sunsetText, { color: theme.warnText }]}>
@@ -217,6 +240,20 @@ const styles = StyleSheet.create({
   },
   meta: {
     fontSize: 12,
+  },
+  signInBtn: {
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    minHeight: 36,
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  signInText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   sunsetBox: {
     borderWidth: 1,

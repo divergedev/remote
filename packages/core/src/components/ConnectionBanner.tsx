@@ -7,6 +7,7 @@ import { sanitizeDisplayText } from '../types/cell';
 export interface ConnectionBannerProps {
   error: ParsedConvergeError | null;
   extraErrors?: ParsedConvergeError[];
+  actionLabelOverride?: string;
   onAction?: () => void;
   onDismiss?: () => void;
 }
@@ -14,6 +15,7 @@ export interface ConnectionBannerProps {
 export function ConnectionBanner({
   error,
   extraErrors = [],
+  actionLabelOverride,
   onAction,
   onDismiss,
 }: ConnectionBannerProps) {
@@ -33,17 +35,19 @@ export function ConnectionBanner({
   const fg = isWarn ? theme.warnText : theme.dangerText;
   const border = isWarn ? theme.warn : theme.danger;
 
-  let actionLabel: string | null = null;
-  let actionA11yLabel: string | null = null;
-  if (error.requiresPasskey) {
-    actionLabel = 'Verify Passkey';
-    actionA11yLabel = 'Verify Passkey';
-  } else if (error.requiresStepUp) {
-    actionLabel = 'Re-auth';
-    actionA11yLabel = 'Re-authenticate';
-  } else if (error.retryable) {
-    actionLabel = 'Retry';
-    actionA11yLabel = 'Retry';
+  let actionLabel: string | null = actionLabelOverride ?? null;
+  let actionA11yLabel: string | null = actionLabelOverride ?? null;
+  if (!actionLabel) {
+    if (error.requiresPasskey) {
+      actionLabel = 'Verify Passkey';
+      actionA11yLabel = 'Verify Passkey';
+    } else if (error.requiresStepUp) {
+      actionLabel = 'Re-auth';
+      actionA11yLabel = 'Re-authenticate';
+    } else if (error.retryable) {
+      actionLabel = 'Retry';
+      actionA11yLabel = 'Retry';
+    }
   }
 
   const extraCount = extraErrors.length;
@@ -180,7 +184,11 @@ const styles = StyleSheet.create({
   },
   btn: {
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 6,
+    minHeight: 36,
+    minWidth: 36,
+    justifyContent: 'center',
+    alignItems: 'center',
     borderRadius: 6,
     borderWidth: 1,
   },

@@ -49,16 +49,28 @@ export function selectMobileTabs(navItems: ResolvedPluginTab[]): ResolvedPluginT
   const hasModules = byId.has('modules');
 
   if (hasDiverge) {
+    const pinnedIds = new Set(['inbox', 'missions', 'floor', 'diverge']);
     const base = ['inbox', 'missions', 'floor', 'diverge']
       .map((id) => byId.get(id))
       .filter((t): t is ResolvedPluginTab => Boolean(t));
+    const overflowPrefixes = Array.from(
+      new Set([
+        '/p/core',
+        '/ops',
+        '/catalog',
+        '/p/ext',
+        ...navItems
+          .filter((t) => !pinnedIds.has(t.id))
+          .flatMap((t) => (t.matchPrefixes && t.matchPrefixes.length > 0 ? t.matchPrefixes : [t.match])),
+      ]),
+    );
     base.push({
       id: 'more',
       pluginId: 'core',
       label: 'More',
       href: '/p/core/more',
       match: '/p/core/more',
-      matchPrefixes: ['/p/core', '/ops', '/catalog', '/p/modules'],
+      matchPrefixes: overflowPrefixes,
       order: 99,
     });
     return base.slice(0, 5);
@@ -138,7 +150,7 @@ export function TabsLayout() {
         subtitle: `${mod.cellRegion} · module`,
         group: 'Modules',
         keywords: modId,
-        onSelect: () => router.push(`/p/modules/${encodeURIComponent(modId)}/overview` as never),
+        onSelect: () => router.push(`/p/ext/${encodeURIComponent(modId)}/overview` as never),
       });
     }
     for (const cell of pairedCells) {
@@ -263,7 +275,7 @@ export function TabsLayout() {
 
         <View style={styles.content}>
           <View style={styles.bannerWrap}>
-            {sessionBanners.map((Banner, idx) => (
+            {sessionBanners.slice(0, 1).map((Banner, idx) => (
               <Banner key={idx} />
             ))}
           </View>

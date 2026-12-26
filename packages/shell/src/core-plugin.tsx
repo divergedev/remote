@@ -9,6 +9,8 @@ import {
   type RemotePlugin,
 } from '@divergedev/remote-core';
 
+import { useControlFlags, useFactorySummary } from '@divergedev/remote-plugin-converge';
+
 function MoreHubScreen() {
   const theme = useTheme();
   const activeCell = useSessionStore((s) => s.getActiveCell());
@@ -18,19 +20,31 @@ function MoreHubScreen() {
     () => useSessionStore.getState().getModulesForActiveCell(),
     [pairedCells, activeCellUrl],
   );
+  const flagsRes = useControlFlags();
+  const summaryRes = useFactorySummary();
+  const opsAlertActive = Boolean(
+    flagsRes?.data?.paused ?? summaryRes?.data?.controlFlags?.paused ?? summaryRes?.data?.canaryCircuitOpen,
+  );
   const hasDiverge = pairedCells.some(
     (c) => (c.plane ?? 'converge').trim().toLowerCase() === 'diverge',
   );
 
-  const items: { label: string; subtitle: string; href: string }[] = [
-    { label: 'Ops & Safety', subtitle: 'Pause, resume, breaker & kill-switch controls', href: '/(tabs)/ops' },
+  const items: { label: string; subtitle: string; href: string; alertDot?: boolean }[] = [
+    {
+      label: 'Ops & Safety',
+      subtitle: opsAlertActive
+        ? 'Attention: Factory paused or breaker open'
+        : 'Pause, resume, breaker & kill-switch controls',
+      href: '/(tabs)/ops',
+      alertDot: opsAlertActive,
+    },
     { label: 'Catalog', subtitle: 'Work orders, repositories, and templates', href: '/(tabs)/catalog' },
   ];
   if (modules.length > 0) {
     items.push({
       label: 'Modules',
       subtitle: `${modules.length} declarative module${modules.length === 1 ? '' : 's'} bound`,
-      href: '/p/modules',
+      href: '/p/ext',
     });
   }
   if (hasDiverge) {
@@ -63,7 +77,12 @@ function MoreHubScreen() {
             onPress={() => router.push(item.href as never)}
             style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
           >
-            <Text style={[styles.cardTitle, { color: theme.text }]}>{item.label}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {item.alertDot ? (
+                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme.warn }} />
+              ) : null}
+              <Text style={[styles.cardTitle, { color: theme.text }]}>{item.label}</Text>
+            </View>
             <Text style={[styles.cardSub, { color: theme.textMuted }]}>{item.subtitle}</Text>
           </Pressable>
         ))}

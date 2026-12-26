@@ -17,7 +17,7 @@ export {
   invokeModuleAction,
   type ModuleFetchOptions,
 } from './client';
-export { ChartBlockView } from './components/ChartBlock';
+export { ChartBlockView, maxPoolPoints } from './components/ChartBlock';
 export { FilterBarBlockView } from './components/FilterBarBlock';
 export { ParameterSheet, type ParameterSheetProps } from './components/ParameterSheet';
 export { BlockRenderer, type BlockRendererProps } from './components/BlockRenderer';

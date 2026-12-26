@@ -1,25 +1,27 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   sanitizeDisplayText,
   useTheme,
   type ThemeTokens,
 } from '@divergedev/remote-core';
-import type { ActionTarget, ModuleBlock, ModuleTone } from '../types';
+import type { ActionItem, ModuleBlock, ModuleTone, NonMutateActionTarget } from '../types';
 import { ChartBlockView } from './ChartBlock';
 import { FilterBarBlockView } from './FilterBarBlock';
 
 export interface BlockRendererProps {
   blocks: ModuleBlock[];
   filterValues?: Record<string, string>;
-  onFilterChange?: (key: string, value: string) => void;
-  onAction?: (action: ActionTarget) => void;
+  onFilterChange?: (name: string, value: string, immediate?: boolean) => void;
+  onFilterSubmit?: (submitScreenId: string) => void;
+  onAction?: (action: ActionItem) => void;
   disableExternalLinks?: boolean;
+  disableClipboard?: boolean;
 }
 
 function toneColors(tone: ModuleTone | undefined, theme: ThemeTokens): { bg: string; fg: string; border: string } {
   switch (tone) {
-    case 'ok':
+    case 'good':
       return { bg: theme.okBg, fg: theme.okText, border: theme.ok };
     case 'warn':
       return { bg: theme.warnBg, fg: theme.warnText, border: theme.warn };
@@ -30,21 +32,50 @@ function toneColors(tone: ModuleTone | undefined, theme: ThemeTokens): { bg: str
   }
 }
 
+function tryCopyText(value: string): void {
+  if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    void navigator.clipboard.writeText(value).catch(() => undefined);
+  }
+}
+
+function toActionItem(id: string, title: string, target: NonMutateActionTarget): ActionItem {
+  return { id, label: title, target };
+}
+
 export function BlockRenderer({
   blocks,
   filterValues = {},
   onFilterChange,
+  onFilterSubmit,
   onAction,
   disableExternalLinks = false,
+  disableClipboard = false,
 }: BlockRendererProps) {
   const theme = useTheme();
 
   return (
     <View style={styles.root}>
-      {blocks.map((block, index) => {
-        const key = `${block.type}-${index}`;
+      {blocks.slice(0, 20).map((block, index) => {
+        const key = `${block.id ?? block.type}-${index}`;
         switch (block.type) {
-          case 'metric_row':
+          case 'alert': {
+            const tc = toneColors(block.tone, theme);
+            return (
+              <View
+                key={key}
+                style={[styles.callout, { backgroundColor: tc.bg, borderColor: tc.border }]}
+              >
+                <Text style={[styles.calloutTitle, { color: tc.fg }]}>
+                  {sanitizeDisplayText(block.title)}
+                </Text>
+                <Text style={[styles.calloutMsg, { color: tc.fg }]}>
+                  {sanitizeDisplayText(block.body)}
+                </Text>
+              </View>
+            );
+          }
+
+          case 'metrics':
             return (
               <View key={key} style={styles.metricRow}>
                 {block.items.slice(0, 6).map((item, idx) => {
@@ -74,19 +105,34 @@ export function BlockRenderer({
               </View>
             );
 
-          case 'key_value_list':
+          case 'chart':
+            return <ChartBlockView key={key} block={block} />;
+
+          case 'filter_bar':
+            return (
+              <FilterBarBlockView
+                key={key}
+                block={block}
+                values={filterValues}
+                onChange={(name, value, immediate) => onFilterChange?.(name, value, immediate)}
+                onSubmit={(submitScreenId) => onFilterSubmit?.(submitScreenId)}
+              />
+            );
+
+          case 'kv_list':
             return (
               <View
                 key={key}
                 style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
               >
-                {block.title ? (
+                {block.heading ? (
                   <Text style={[styles.cardTitle, { color: theme.text }]}>
-                    {sanitizeDisplayText(block.title)}
+                    {sanitizeDisplayText(block.heading)}
                   </Text>
                 ) : null}
-                {block.items.map((item, idx) => {
+                {block.pairs.slice(0, 20).map((item, idx) => {
                   const tc = toneColors(item.tone, theme);
+                  const cleanVal = sanitizeDisplayText(item.value);
                   return (
                     <View
                       key={`${item.key}-${idx}`}
@@ -95,12 +141,83 @@ export function BlockRenderer({
                       <Text style={[styles.kvKey, { color: theme.textMuted }]}>
                         {sanitizeDisplayText(item.key)}
                       </Text>
-                      <Text style={[styles.kvVal, { color: item.tone ? tc.fg : theme.text }]}>
-                        {sanitizeDisplayText(item.value)}
-                      </Text>
+                      <View style={styles.kvRight}>
+                        <Text style={[styles.kvVal, { color: item.tone ? tc.fg : theme.text }]}>
+                          {cleanVal}
+                        </Text>
+                        {item.copyable && !disableClipboard ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Copy ${sanitizeDisplayText(item.key)}`}
+                            onPress={() => tryCopyText(cleanVal)}
+                            style={[styles.copyChip, { borderColor: theme.border, backgroundColor: theme.surfaceAlt }]}
+                          >
+                            <Text style={[styles.copyChipText, { color: theme.primary }]}>Copy</Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
                     </View>
                   );
                 })}
+              </View>
+            );
+
+          case 'item_list':
+            return (
+              <View
+                key={key}
+                style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              >
+                {block.heading ? (
+                  <Text style={[styles.cardTitle, { color: theme.text }]}>
+                    {sanitizeDisplayText(block.heading)}
+                  </Text>
+                ) : null}
+                {block.rows.slice(0, 50).map((row, idx) => {
+                  const tc = toneColors(row.tone, theme);
+                  const blocked =
+                    Boolean(row.onTap) &&
+                    row.onTap!.type === 'open_link' &&
+                    disableExternalLinks;
+                  const canTap = Boolean(row.onTap) && !blocked && Boolean(onAction);
+                  return (
+                    <Pressable
+                      key={row.id}
+                      disabled={!canTap}
+                      onPress={() =>
+                        row.onTap && onAction?.(toActionItem(row.id, row.title, row.onTap))
+                      }
+                      style={[
+                        styles.listRow,
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: theme.border },
+                      ]}
+                    >
+                      <View style={styles.listRowText}>
+                        <Text style={[styles.listRowTitle, { color: theme.text }]}>
+                          {sanitizeDisplayText(row.title)}
+                        </Text>
+                        {row.subtitle ? (
+                          <Text style={[styles.listRowSub, { color: theme.textMuted }]}>
+                            {sanitizeDisplayText(row.subtitle)}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {row.badge ? (
+                        <View style={[styles.badge, { backgroundColor: tc.bg, borderColor: tc.border }]}>
+                          <Text style={[styles.badgeText, { color: tc.fg }]}>
+                            {sanitizeDisplayText(row.badge)}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+                {block.truncated ? (
+                  <Text style={[styles.truncText, { color: theme.textMuted }]}>
+                    Showing {Math.min(50, block.rows.length)}
+                    {block.totalCount ? ` of ${block.totalCount}` : ''} — Open full view ↗
+                  </Text>
+                ) : null}
               </View>
             );
 
@@ -110,13 +227,13 @@ export function BlockRenderer({
                 key={key}
                 style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
               >
-                {block.title ? (
+                {block.heading ? (
                   <Text style={[styles.cardTitle, { color: theme.text }]}>
-                    {sanitizeDisplayText(block.title)}
+                    {sanitizeDisplayText(block.heading)}
                   </Text>
                 ) : null}
                 <View style={styles.tableHeader}>
-                  {block.columns.map((col) => (
+                  {block.columns.slice(0, 6).map((col) => (
                     <Text
                       key={col.key}
                       style={[
@@ -128,14 +245,9 @@ export function BlockRenderer({
                     </Text>
                   ))}
                 </View>
-                {block.rows.map((row) => (
-                  <Pressable
-                    key={row.id}
-                    disabled={!row.action || !onAction}
-                    onPress={() => row.action && onAction?.(row.action)}
-                    style={[styles.tableRow, { borderTopColor: theme.border }]}
-                  >
-                    {block.columns.map((col) => (
+                {block.rows.slice(0, 50).map((row) => (
+                  <View key={row.id} style={[styles.tableRow, { borderTopColor: theme.border }]}>
+                    {block.columns.slice(0, 6).map((col) => (
                       <Text
                         key={col.key}
                         style={[
@@ -147,78 +259,60 @@ export function BlockRenderer({
                         {sanitizeDisplayText(row.cells[col.key] ?? '')}
                       </Text>
                     ))}
-                  </Pressable>
+                  </View>
                 ))}
+                {block.truncated ? (
+                  <Text style={[styles.truncText, { color: theme.textMuted }]}>
+                    Showing {Math.min(50, block.rows.length)}
+                    {block.totalCount ? ` of ${block.totalCount}` : ''} — Open full view ↗
+                  </Text>
+                ) : null}
               </View>
             );
 
-          case 'timeline':
+          case 'log_snippet': {
+            const text = block.lines.slice(0, 200).map(sanitizeDisplayText).join('\n');
             return (
               <View
                 key={key}
                 style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
               >
-                {block.title ? (
-                  <Text style={[styles.cardTitle, { color: theme.text }]}>
-                    {sanitizeDisplayText(block.title)}
-                  </Text>
-                ) : null}
-                {block.events.map((ev) => {
-                  const tc = toneColors(ev.tone, theme);
-                  return (
-                    <View key={ev.id} style={styles.timelineRow}>
-                      <View style={[styles.timelineDot, { backgroundColor: tc.border }]} />
-                      <View style={styles.timelineBody}>
-                        <Text style={[styles.timelineTitle, { color: theme.text }]}>
-                          {sanitizeDisplayText(ev.title)}
-                        </Text>
-                        {ev.detail ? (
-                          <Text style={[styles.timelineDetail, { color: theme.textMuted }]}>
-                            {sanitizeDisplayText(ev.detail)}
-                          </Text>
-                        ) : null}
-                        <Text style={[styles.timelineTs, { color: theme.textMuted }]}>
-                          {sanitizeDisplayText(ev.timestamp)}
-                        </Text>
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            );
-
-          case 'callout': {
-            const tc = toneColors(block.tone, theme);
-            return (
-              <View
-                key={key}
-                style={[
-                  styles.callout,
-                  { backgroundColor: tc.bg, borderColor: tc.border },
-                ]}
-              >
-                {block.title ? (
-                  <Text style={[styles.calloutTitle, { color: tc.fg }]}>
-                    {sanitizeDisplayText(block.title)}
-                  </Text>
-                ) : null}
-                <Text style={[styles.calloutMsg, { color: tc.fg }]}>
-                  {sanitizeDisplayText(block.message)}
-                </Text>
+                <View style={styles.logHeader}>
+                  {block.heading ? (
+                    <Text style={[styles.cardTitle, { color: theme.text }]}>
+                      {sanitizeDisplayText(block.heading)}
+                    </Text>
+                  ) : (
+                    <View />
+                  )}
+                  {block.allowCopy && !disableClipboard ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Copy log snippet"
+                      onPress={() => tryCopyText(text)}
+                      style={[styles.copyChip, { borderColor: theme.border, backgroundColor: theme.surfaceAlt }]}
+                    >
+                      <Text style={[styles.copyChipText, { color: theme.primary }]}>Copy</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                <View style={[styles.logBox, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
+                  <Text style={[styles.logText, { color: theme.text }]}>{text}</Text>
+                </View>
               </View>
             );
           }
 
-          case 'action_bar':
+          case 'actions':
             return (
               <View key={key} style={styles.actionBar}>
-                {block.actions.map((action, idx) => {
-                  const blocked = disableExternalLinks && action.kind === 'open_external';
+                {block.actions.slice(0, 4).map((action) => {
+                  const blocked = disableExternalLinks && action.target.type === 'open_link';
                   if (blocked) {
                     return null;
                   }
-                  const tone = action.kind === 'mutate' ? action.tone : 'neutral';
-                  const isPrimary = tone === 'ok' || (action.kind === 'mutate' && tone !== 'danger');
+                  const tone = action.tone ?? 'neutral';
+                  const isPrimary = tone === 'good' || (action.target.type === 'mutate' && tone !== 'danger');
                   const bg =
                     tone === 'danger'
                       ? theme.danger
@@ -228,14 +322,15 @@ export function BlockRenderer({
                   const fg = tone === 'danger' || isPrimary ? theme.primaryText : theme.text;
                   return (
                     <Pressable
-                      key={`${action.kind}-${idx}-${action.label}`}
+                      key={action.id}
                       accessibilityRole="button"
                       onPress={() => onAction?.(action)}
                       style={[
                         styles.actionBtn,
                         {
                           backgroundColor: bg,
-                          borderColor: tone === 'danger' ? theme.danger : isPrimary ? theme.primary : theme.border,
+                          borderColor:
+                            tone === 'danger' ? theme.danger : isPrimary ? theme.primary : theme.border,
                         },
                       ]}
                     >
@@ -246,47 +341,6 @@ export function BlockRenderer({
                   );
                 })}
               </View>
-            );
-
-          case 'empty_state':
-            return (
-              <View
-                key={key}
-                style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
-              >
-                <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                  {sanitizeDisplayText(block.title)}
-                </Text>
-                {block.description ? (
-                  <Text style={[styles.emptyDesc, { color: theme.textMuted }]}>
-                    {sanitizeDisplayText(block.description)}
-                  </Text>
-                ) : null}
-                {block.action && !(disableExternalLinks && block.action.kind === 'open_external') ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => block.action && onAction?.(block.action)}
-                    style={[styles.actionBtn, { backgroundColor: theme.primary, borderColor: theme.primary }]}
-                  >
-                    <Text style={[styles.actionBtnText, { color: theme.primaryText }]}>
-                      {sanitizeDisplayText(block.action.label)}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            );
-
-          case 'chart':
-            return <ChartBlockView key={key} block={block} />;
-
-          case 'filter_bar':
-            return (
-              <FilterBarBlockView
-                key={key}
-                block={block}
-                values={filterValues}
-                onChange={(k, v) => onFilterChange?.(k, v)}
-              />
             );
 
           default: {
@@ -319,7 +373,7 @@ const styles = StyleSheet.create({
   },
   metricCard: {
     flexGrow: 1,
-    flexBasis: 130,
+    flexBasis: 110,
     borderWidth: 1,
     borderRadius: 12,
     padding: 12,
@@ -350,6 +404,7 @@ const styles = StyleSheet.create({
   kvRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     gap: 12,
     paddingTop: 8,
   },
@@ -357,11 +412,60 @@ const styles = StyleSheet.create({
     fontSize: 13,
     flexShrink: 1,
   },
+  kvRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 1,
+  },
   kvVal: {
     fontSize: 13,
     fontWeight: '600',
     flexShrink: 1,
     textAlign: 'right',
+  },
+  copyChip: {
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  copyChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 8,
+  },
+  listRowText: {
+    flex: 1,
+    gap: 2,
+  },
+  listRowTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  listRowSub: {
+    fontSize: 12,
+  },
+  badge: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  badgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  truncText: {
+    fontSize: 11,
+    fontWeight: '600',
+    paddingTop: 4,
   },
   tableHeader: {
     flexDirection: 'row',
@@ -385,30 +489,20 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontVariant: ['tabular-nums'],
   },
-  timelineRow: {
+  logHeader: {
     flexDirection: 'row',
-    gap: 10,
-    paddingVertical: 4,
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
-  timelineDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginTop: 6,
+  logBox: {
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
   },
-  timelineBody: {
-    flex: 1,
-    gap: 2,
-  },
-  timelineTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  timelineDetail: {
-    fontSize: 12,
-  },
-  timelineTs: {
+  logText: {
     fontSize: 11,
+    lineHeight: 16,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
   },
   callout: {
     borderWidth: 1,
@@ -440,20 +534,5 @@ const styles = StyleSheet.create({
   actionBtnText: {
     fontSize: 13,
     fontWeight: '700',
-  },
-  emptyCard: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 18,
-    alignItems: 'center',
-    gap: 8,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  emptyDesc: {
-    fontSize: 13,
-    textAlign: 'center',
   },
 });

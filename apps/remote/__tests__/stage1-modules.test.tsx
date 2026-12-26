@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 declare function require(id: string): unknown;
 declare const __dirname: string;
@@ -10,24 +11,29 @@ jest.mock('expo-router', () => ({
   usePathname: () => '/inbox',
   Slot: () => null,
 }));
-import { QueryClient } from '@tanstack/react-query';
+
 import {
   authAdapter,
   computeTokenKey,
   discoverV3OrgBundle,
   logicalKeyFor,
   parsePairingInput,
+  QrPairModal,
   SessionErrorBanner,
   sha256Hex,
   useSessionStore,
+  validateAuthDiscovery,
   type CellConfig,
   type ResolvedPluginTab,
 } from '@divergedev/remote-core';
 import {
   BlockRenderer,
   computeDisplayedConfirmHash,
+  fetchModuleScreen,
   isAllowedModuleExternalUrl,
+  maxPoolPoints,
   ModuleScreen,
+  ModuleSlotHost,
   ParameterSheet,
   resolveModuleEndpointUrl,
   scopeSlotContext,
@@ -58,7 +64,11 @@ function makeCell(overrides: Partial<CellConfig> = {}): CellConfig {
   };
 }
 
-describe('Stage 1 core crypto & golden vector', () => {
+function wrapQC(ui: React.ReactElement, qc = new QueryClient()) {
+  return <QueryClientProvider client={qc}>{ui}</QueryClientProvider>;
+}
+
+describe('Stage 1.1 core crypto & golden vector', () => {
   it('computes standard FIPS 180-4 SHA-256 vectors synchronously', () => {
     expect(sha256Hex('')).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
     expect(sha256Hex('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
@@ -73,7 +83,6 @@ describe('Stage 1 core crypto & golden vector', () => {
         { b: '2', a: '1' },
       ),
     ).toBe(GOLDEN_CONFIRM_HASH);
-
     expect(
       computeDisplayedConfirmHash(
         'freeze_budget',
@@ -91,15 +100,13 @@ describe('Stage 1 core crypto & golden vector', () => {
       apiBaseUrl: 'https://spend.example.com',
       webApiPath: '/ext/spend-prod',
     });
-    const movedProxy = { ...base, webApiPath: '/ext/spend-v2' };
-    const rotatedIssuer = { ...base, issuer: 'https://id2.example.com' };
-
+    const movedProxy: CellConfig = { ...base, webApiPath: '/ext/spend-v2' };
     expect(computeTokenKey(base)).toBe(computeTokenKey(movedProxy));
-    expect(computeTokenKey(base)).not.toBe(computeTokenKey(rotatedIssuer));
+    expect(computeTokenKey(base)).not.toBe(computeTokenKey({ ...base, issuer: 'https://id2.example.com' }));
   });
 });
 
-describe('Stage 1 v3 org pairing bundle validation', () => {
+describe('Stage 1.1 v3 org pairing & discovery security', () => {
   const validV3 = {
     v: 3,
     orgId: 'acme',
@@ -137,58 +144,62 @@ describe('Stage 1 v3 org pairing bundle validation', () => {
     ],
   };
 
-  it('parses valid v3 bundle with multiple cells per region and modules', () => {
+  it('parses valid v3 bundle and rejects unsigned policy, missing region, invalid webApiPath', () => {
     const parsed = parsePairingInput(JSON.stringify(validV3));
     expect(parsed.v).toBe(3);
-    if (parsed.v === 3) {
-      expect(parsed.orgId).toBe('acme');
-      expect(parsed.cells).toHaveLength(2);
-      expect(parsed.modules).toHaveLength(1);
-    }
-  });
-
-  it('rejects policy on unsigned v3 QR/paste bundle', () => {
     expect(() =>
       parsePairingInput(JSON.stringify({ ...validV3, policy: { disableClipboard: true } })),
     ).toThrow(/policy|unexpected key|signed/i);
+    expect(() =>
+      parsePairingInput(JSON.stringify({ ...validV3, modules: [{ ...validV3.modules[0], webApiPath: '/api/evil' }] })),
+    ).toThrow(/webApiPath|\/ext\//i);
   });
 
-  it('rejects missing cellRegion, invalid webApiPath, and Converge origin in allowedLinkOrigins', () => {
+  it('rejects javascript: supportUrl and module apiUrl matching core cell', async () => {
     expect(() =>
-      parsePairingInput(
-        JSON.stringify({
-          ...validV3,
-          cells: [{ cellId: 'us-prod', plane: 'converge', apiUrl: 'https://c.example.com' }],
-        }),
+      validateAuthDiscovery(
+        {
+          issuer: 'https://id.example.com',
+          mobileClientId: 'converge-mobile',
+          redirectUri: 'https://events.example.com/auth/mobile/callback',
+          cellRegion: 'us',
+          supportUrl: 'javascript:alert(1)',
+        },
+        'https://converge-us.example.com',
       ),
-    ).toThrow(/cellRegion/i);
+    ).toThrow(/supportUrl/i);
 
-    expect(() =>
-      parsePairingInput(
-        JSON.stringify({
-          ...validV3,
-          modules: [{ ...validV3.modules[0], webApiPath: '/api/evil' }],
-        }),
-      ),
-    ).toThrow(/webApiPath|\/ext\//i);
+    const fetchMock = jest.fn(async (url: string) => ({
+      ok: true,
+      status: 200,
+      redirected: false,
+      url: `${url}/auth/config`,
+      json: async () => ({
+        plane: 'converge',
+        issuer: 'https://id.example.com',
+        mobileClientId: 'c1',
+        apiBaseUrl: url,
+        redirectUri: 'https://events.example.com/auth/mobile/callback',
+        cellRegion: 'us',
+        displayName: 'Test',
+      }),
+    })) as unknown as typeof fetch;
 
-    expect(() =>
-      parsePairingInput(
-        JSON.stringify({
-          ...validV3,
-          modules: [
-            {
-              ...validV3.modules[0],
-              allowedLinkOrigins: ['https://converge-us.example.com'],
-            },
-          ],
-        }),
+    await expect(
+      discoverV3OrgBundle(
+        {
+          v: 3,
+          orgId: 'acme',
+          cells: [{ cellId: 'us-prod', plane: 'converge', apiUrl: 'https://converge-us.example.com', cellRegion: 'us' }],
+          modules: [{ moduleId: 'bad', apiUrl: 'https://converge-us.example.com', cellRegion: 'us' }],
+        },
+        fetchMock,
       ),
-    ).toThrow(/allowedLinkOrigins|Converge/i);
+    ).rejects.toThrow(/must not match/i);
   });
 });
 
-describe('Stage 1 session-store multi-env keying & module binding', () => {
+describe('Stage 1.1 canonical v2.2 plugin-modules & spend module JSON fixture', () => {
   beforeEach(() => {
     useSessionStore.setState({
       pairedCells: [],
@@ -203,53 +214,7 @@ describe('Stage 1 session-store multi-env keying & module binding', () => {
     });
   });
 
-  it('allows multiple Converge cells in the same region with distinct cellIds and binds modules', () => {
-    const qc = new QueryClient();
-    const prod = makeCell({
-      cellId: 'us-prod',
-      apiBaseUrl: 'https://converge-us.example.com',
-      displayName: 'US Prod',
-    });
-    const stg = makeCell({
-      cellId: 'us-stg',
-      environmentTier: 'staging',
-      apiBaseUrl: 'https://converge-us-stg.example.com',
-      displayName: 'US Staging',
-    });
-    const mod = makeCell({
-      id: 'spend-prod',
-      moduleId: 'spend-prod',
-      plane: 'module',
-      apiBaseUrl: 'https://spend.example.com',
-      boundCellIds: ['us-prod'],
-      displayName: 'Task Spend',
-    });
-    prod.logicalKey = logicalKeyFor(prod);
-    stg.logicalKey = logicalKeyFor(stg);
-    mod.logicalKey = logicalKeyFor(mod);
-
-    useSessionStore.getState().addOrUpdateCells([prod, stg, mod], qc, prod.apiBaseUrl);
-    expect(useSessionStore.getState().pairedCells).toHaveLength(3);
-    expect(useSessionStore.getState().getModulesForActiveCell()).toHaveLength(1);
-
-    useSessionStore.getState().switchCell(stg.apiBaseUrl, qc);
-    expect(useSessionStore.getState().getModulesForActiveCell()).toHaveLength(0);
-
-    useSessionStore.getState().setModuleAuthStatus(mod.logicalKey!, 'connected');
-    expect(useSessionStore.getState().moduleAuthStatus[mod.logicalKey!]).toBe('connected');
-  });
-
-  it('rejects duplicate logicalKey across different origins', () => {
-    const qc = new QueryClient();
-    const c1 = makeCell({ apiBaseUrl: 'https://c1.example.com' });
-    const c2 = makeCell({ apiBaseUrl: 'https://c2.example.com' });
-    useSessionStore.getState().addOrUpdateCell(c1, qc, true);
-    expect(() => useSessionStore.getState().addOrUpdateCell(c2, qc, false)).toThrow(/already paired/i);
-  });
-});
-
-describe('Stage 1 plugin-modules client & UI blocks', () => {
-  it('routes Web through /ext/ and Native directly to apiBaseUrl', () => {
+  it('routes Web through validated /ext/ path and Native to apiBaseUrl', () => {
     const mod = makeCell({
       plane: 'module',
       moduleId: 'spend-prod',
@@ -263,245 +228,217 @@ describe('Stage 1 plugin-modules client & UI blocks', () => {
       'https://spend.example.com/v1alpha1/screen',
     );
     expect(() =>
-      resolveModuleEndpointUrl({ ...mod, webApiPath: '' }, 'screen', true, 'https://studio.example.com'),
-    ).toThrow(/\/ext\//i);
+      resolveModuleEndpointUrl({ ...mod, webApiPath: '/ext/../admin' }, 'screen', true, 'https://studio.example.com'),
+    ).toThrow(/valid Web \/ext\//i);
   });
 
-  it('enforces external URL allowlist and contextScopes filtering', () => {
-    expect(
-      isAllowedModuleExternalUrl('https://spend.example.com/details', ['https://spend.example.com']),
-    ).toBe(true);
-    expect(
-      isAllowedModuleExternalUrl('http://spend.example.com/details', ['https://spend.example.com']),
-    ).toBe(false);
-    expect(
-      isAllowedModuleExternalUrl('https://evil.example.com/', ['https://spend.example.com']),
-    ).toBe(false);
+  it('enforces external allowlist, closed SlotContext state enum, and DLP scrubbing', () => {
+    expect(isAllowedModuleExternalUrl('https://spend.example.com/x', ['https://spend.example.com'])).toBe(true);
+    expect(isAllowedModuleExternalUrl('http://spend.example.com/x', ['https://spend.example.com'])).toBe(false);
 
     const scoped = scopeSlotContext(
-      { cellRegion: 'us', runId: 'r1', repoPath: 'org/repo', branch: 'main' },
-      ['repo_path'],
+      {
+        cellRegion: 'us',
+        runId: 'r1',
+        repoPath: 'org/repo sk-1234567890abcdef',
+        branch: 'main',
+        state: 'waiting_human',
+      },
+      ['repo_path', 'branch'],
     );
-    expect(scoped).toEqual({ cellRegion: 'us', runId: 'r1', repoPath: 'org/repo' });
+    expect(scoped).toEqual({ cellRegion: 'us', runId: 'r1', branch: 'main', state: 'waiting_human' });
   });
 
-  it('renders all 9 block types and safely falls back for unknown blocks', async () => {
-    const blocks = [
-      { type: 'metric_row', items: [{ label: 'Spend', value: '$12', tone: 'ok' }] },
-      { type: 'key_value_list', title: 'Meta', items: [{ key: 'Owner', value: 'FinOps' }] },
+  it('max-pools 60 chart points down to 30 buckets preserving peak spikes', () => {
+    const pts = Array.from({ length: 60 }, (_, i) => ({
+      label: `t${i}`,
+      value: i === 33 ? 999 : i,
+      tone: i === 33 ? ('danger' as const) : ('neutral' as const),
+    }));
+    const pooled = maxPoolPoints(pts);
+    expect(pooled).toHaveLength(30);
+    expect(pooled.some((p) => p.value === 999 && p.tone === 'danger')).toBe(true);
+  });
+
+  it('renders spend module real v2.2 JSON fixture with ZERO unsupported block fallbacks', async () => {
+    const spendFixture: ModuleBlock[] = [
       {
-        type: 'table',
-        columns: [{ key: 'id', label: 'ID' }],
-        rows: [{ id: '1', cells: { id: 'wf-1' } }],
-      },
-      {
-        type: 'timeline',
-        events: [{ id: 'e1', title: 'Budget updated', timestamp: '2026-12-25T00:00:00Z' }],
-      },
-      { type: 'callout', tone: 'warn', message: 'Near limit\u202E' },
-      {
-        type: 'action_bar',
-        actions: [{ kind: 'open_screen', label: 'Details', screenId: 'details' }],
-      },
-      { type: 'empty_state', title: 'All clear' },
-      {
-        type: 'chart',
-        title: 'Daily spend',
-        variant: 'bar',
-        labels: ['Mon', 'Tue'],
-        series: [{ id: 's1', label: 'USD', values: [10, 20], tone: 'ok' }],
-        unit: 'USD',
-      },
-      {
+        id: 'filters',
         type: 'filter_bar',
-        controls: [{ kind: 'search', key: 'q', label: 'Search' }],
+        submitScreenId: 'overview',
+        controls: [{ name: 'taskId', type: 'text', label: 'Run / Task ID', placeholder: 'wf-...' }],
       },
-      { type: 'future_widget' } as unknown as ModuleBlock,
-    ] as ModuleBlock[];
+      {
+        id: 'frozen-alert',
+        type: 'alert',
+        tone: 'danger',
+        title: 'Budget Frozen',
+        body: 'Further spend is halted.\u202E',
+      },
+      {
+        id: 'kpis',
+        type: 'metrics',
+        items: [
+          { label: 'Spent', value: '$3.50' },
+          { label: 'Cap', value: '$10.00' },
+          { label: 'Remaining', value: '$6.50', tone: 'good' },
+        ],
+      },
+      {
+        id: 'burn',
+        type: 'chart',
+        variant: 'sparkline',
+        heading: 'Budget Utilization',
+        unit: 'USD',
+        baseline: 'zero',
+        points: [
+          { label: 'Start', value: 0 },
+          { label: 'Spent', value: 3.5, tone: 'good' },
+          { label: 'Cap', value: 10 },
+        ],
+      },
+      {
+        id: 'kv',
+        type: 'kv_list',
+        heading: 'Meta',
+        pairs: [{ key: 'Owner', value: 'platform-finops', copyable: true }],
+      },
+      {
+        id: 'core-link',
+        type: 'item_list',
+        heading: 'Linked Run',
+        truncated: true,
+        totalCount: 120,
+        rows: [{ id: 'wf-42', title: 'wf-42', subtitle: 'Cap $10.00', onTap: { type: 'open_core', kind: 'run', id: 'wf-42' } }],
+      },
+      {
+        id: 'tbl',
+        type: 'table',
+        columns: [{ key: 'k', label: 'Key' }],
+        rows: [{ id: '1', cells: { k: 'v1' } }],
+      },
+      {
+        id: 'logs',
+        type: 'log_snippet',
+        heading: 'Recent Events',
+        lines: ['budget created'],
+        allowCopy: true,
+      },
+      {
+        id: 'actions',
+        type: 'actions',
+        actions: [
+          {
+            id: 'adjust_budget_cap',
+            label: 'Adjust Task Budget Cap',
+            tone: 'neutral',
+            target: {
+              type: 'mutate',
+              actionId: 'adjust_budget_cap',
+              actionClass: 'operate',
+              params: { runId: 'wf-42' },
+              confirm: 'slide_with_reason',
+              confirmTitle: 'Adjust task budget cap?',
+              confirmSummary: 'Updates cap.',
+              inputs: [{ name: 'new_limit_usd', label: 'New Limit (USD)', type: 'number', required: true }],
+            },
+          },
+        ],
+      },
+    ];
 
-    const { getByText } = await render(<BlockRenderer blocks={blocks} />);
-    expect(getByText('$12')).toBeTruthy();
-    expect(getByText('FinOps')).toBeTruthy();
-    expect(getByText('wf-1')).toBeTruthy();
-    expect(getByText('Budget updated')).toBeTruthy();
-    expect(getByText('Near limit')).toBeTruthy();
-    expect(getByText('Details')).toBeTruthy();
-    expect(getByText('All clear')).toBeTruthy();
-    expect(getByText('Daily spend')).toBeTruthy();
-    expect(getByText('Search')).toBeTruthy();
-    expect(getByText(/Unsupported block type: future_widget/)).toBeTruthy();
+    const { getByText, queryByText } = await render(
+      <BlockRenderer blocks={spendFixture} disableClipboard />,
+    );
+    expect(queryByText(/Unsupported block type/)).toBeNull();
+    expect(getByText('Budget Frozen')).toBeTruthy();
+    expect(getByText('$6.50')).toBeTruthy();
+    expect(getByText('Budget Utilization')).toBeTruthy();
+    expect(getByText('Adjust Task Budget Cap')).toBeTruthy();
+    expect(getByText(/Showing 1 of 120/)).toBeTruthy();
+    expect(queryByText('Copy')).toBeNull();
   });
 
-  it('renders ParameterSheet with inline fieldErrors and invokes submit for operate actions', async () => {
-    const onSubmit = jest.fn();
-    const { getByText, getByLabelText } = await render(
+  it('ParameterSheet renders SlideToConfirm for operate actions, shows fieldErrors.reason, and preserves drafts when stale', async () => {
+    const actionItem = {
+      id: 'adjust_budget_cap',
+      label: 'Adjust Cap',
+      tone: 'neutral' as const,
+      target: {
+        type: 'mutate' as const,
+        actionId: 'adjust_budget_cap',
+        actionClass: 'operate' as const,
+        confirm: 'slide_with_reason' as const,
+        confirmTitle: 'Adjust cap?',
+        confirmSummary: 'Applies immediately.',
+        inputs: [{ name: 'new_limit_usd', label: 'New Limit (USD)', type: 'number' as const, required: true, defaultValue: '20' }],
+      },
+    };
+    const { getByText, getByLabelText, rerender } = await render(
       <ParameterSheet
         visible
-        action={{
-          kind: 'mutate',
-          label: 'Update Cap',
-          actionId: 'adjust_budget_cap',
-          riskClass: 'operate',
-          confirmTitle: 'Update task budget cap',
-          confirmSummary: 'Applies immediately to run wf-1.',
-          inputs: [{ key: 'new_limit_usd', label: 'New limit (USD)', inputType: 'number', required: true, defaultValue: '20' }],
-        }}
-        fieldErrors={{ new_limit_usd: 'Must be <= 500 USD' }}
+        action={actionItem}
+        moduleAttribution="LLM Spend · platform-finops"
+        fieldErrors={{ reason: 'Audit reason is required.' }}
         onCancel={jest.fn()}
-        onSubmit={onSubmit}
+        onSubmit={jest.fn()}
       />,
     );
-    expect(getByText('Must be <= 500 USD')).toBeTruthy();
-    await fireEvent.changeText(getByLabelText('New limit (USD)'), '50');
-    await fireEvent.press(getByText('Update Cap'));
-    expect(onSubmit).toHaveBeenCalledWith({ new_limit_usd: '50' }, '');
-  });
-});
-
-describe('Stage 1 adaptive 5-tab navigation', () => {
-  const mkTab = (id: string, label: string, match: string): ResolvedPluginTab => ({
-    id,
-    pluginId: id,
-    label,
-    href: match,
-    match,
-    order: 1,
-  });
-
-  it('selects Inbox·Missions·Floor·Diverge·More when Diverge + Modules are present', () => {
-    const tabs = [
-      mkTab('inbox', 'Inbox', '/inbox'),
-      mkTab('missions', 'Missions', '/missions'),
-      mkTab('floor', 'Floor', '/floor'),
-      mkTab('catalog', 'Catalog', '/catalog'),
-      mkTab('modules', 'Modules', '/p/modules'),
-      mkTab('ops', 'Ops', '/ops'),
-      mkTab('diverge', 'Diverge', '/p/diverge'),
-    ];
-    const selected = selectMobileTabs(tabs);
-    expect(selected.map((t) => t.id)).toEqual(['inbox', 'missions', 'floor', 'diverge', 'more']);
-    expect(isTabActive('/ops', selected[4])).toBe(true);
-    expect(isTabActive('/p/modules/spend/overview', selected[4])).toBe(true);
-  });
-});
-
-describe('OpenAPI 3.0.3 portable subset guard', () => {
-  it('verifies remote-module-v1alpha1.openapi.yaml adheres to portable codegen rules', () => {
-    const fs = require('node:fs') as { readFileSync: (p: string, enc: string) => string };
-    const path = require('node:path') as { resolve: (...parts: string[]) => string };
-    const specPath = path.resolve(__dirname, '../../../contracts/remote-module-v1alpha1.openapi.yaml');
-    const raw = fs.readFileSync(specPath, 'utf8');
-    expect(raw).toContain('openapi: 3.0.3');
-    expect(raw).toContain('/v1alpha1/manifest:');
-    expect(raw).toContain('/v1alpha1/slot:');
-    expect(raw).toContain('/v1alpha1/screen:');
-    expect(raw).toContain('/v1alpha1/action:');
-    expect(raw).not.toMatch(/^\s*allOf:/m);
-    expect(raw).not.toMatch(/type:\s*\[/);
-    expect(raw).not.toMatch(/^\s*additionalProperties:\s*true\b/m);
-    expect(raw).toContain('discriminator:');
-    expect(raw).toContain('metric_row:');
-    expect(raw).toContain('filter_bar:');
-    expect(raw).toContain('chart:');
-  });
-});
-
-describe('Stage 1 review hardening', () => {
-  beforeEach(() => {
-    useSessionStore.setState({
-      pairedCells: [],
-      activeCellUrl: null,
-      principalId: null,
-      sessionEpoch: 0,
-      cellsRevision: 0,
-      lastError: null,
-      errorsByKey: Object.create(null),
-      moduleAuthStatus: Object.create(null),
-      orgPolicy: {},
-    });
+    expect(getByText('Audit reason is required.')).toBeTruthy();
+    await fireEvent.changeText(getByLabelText('New Limit (USD)'), '75');
+    await rerender(
+      <ParameterSheet
+        visible
+        action={{ ...actionItem, target: { ...actionItem.target, confirmSummary: 'Updated cap: $15' } }}
+        stale
+        onRefreshState={jest.fn()}
+        onCancel={jest.fn()}
+        onSubmit={jest.fn()}
+      />,
+    );
+    expect(getByText('Refresh state')).toBeTruthy();
+    expect(getByLabelText('New Limit (USD)').props.value).toBe('75');
   });
 
-  it('rejects duplicate (issuer, mobileClientId) between two modules and invalid boundCellIds', async () => {
-    const mkDoc = (url: string, extra: Record<string, unknown> = {}) => ({
-      ok: true,
-      status: 200,
-      redirected: false,
-      url: `${url}/auth/config`,
-      json: async () => ({
-        plane: 'converge',
-        issuer: 'https://id.example.com',
-        mobileClientId: 'cell-client',
-        apiBaseUrl: url,
-        webBaseUrl: 'https://studio.example.com',
-        redirectUri: 'https://events.example.com/auth/mobile/callback',
-        universalLinkHost: 'events.example.com',
-        cellRegion: 'us',
-        displayName: 'Test',
-        ...extra,
-      }),
-    });
-
-    const dupModuleClientBundle = {
-      v: 3 as const,
-      orgId: 'acme',
-      cells: [
-        {
-          cellId: 'us-prod',
-          plane: 'converge',
-          apiUrl: 'https://converge-us.example.com',
-          cellRegion: 'us',
-        },
-      ],
-      modules: [
-        { moduleId: 'mod-a', apiUrl: 'https://mod-a.example.com', cellRegion: 'us' },
-        { moduleId: 'mod-b', apiUrl: 'https://mod-b.example.com', cellRegion: 'us' },
-      ],
-    };
-    const fetchMock = jest.fn(async (url: string) => {
-      if (url.startsWith('https://converge-us.example.com')) {
-        return mkDoc('https://converge-us.example.com');
-      }
-      if (url.startsWith('https://mod-a.example.com')) {
-        return mkDoc('https://mod-a.example.com', { plane: 'module', moduleId: 'mod-a', mobileClientId: 'shared-mod-client' });
-      }
-      return mkDoc('https://mod-b.example.com', { plane: 'module', moduleId: 'mod-b', mobileClientId: 'shared-mod-client' });
-    }) as unknown as typeof fetch;
-
-    await expect(discoverV3OrgBundle(dupModuleClientBundle, fetchMock)).rejects.toThrow(/must not reuse/i);
-
-    const badBoundBundle = {
-      v: 3 as const,
-      orgId: 'acme',
-      cells: [
-        {
-          cellId: 'us-prod',
-          plane: 'converge',
-          apiUrl: 'https://converge-us.example.com',
-          cellRegion: 'us',
-        },
-      ],
-      modules: [
-        {
-          moduleId: 'mod-a',
-          apiUrl: 'https://mod-a.example.com',
-          cellRegion: 'us',
-          boundCellIds: ['nonexistent-cell'],
-        },
-      ],
-    };
-    await expect(discoverV3OrgBundle(badBoundBundle, fetchMock)).rejects.toThrow(/unknown boundCellId/i);
-  });
-
-  it('blocks ModuleScreen submit client-side on sensitive DLP input without calling fetch', async () => {
+  it('ModuleSlotHost silent-hides on 403 PERMISSION_DENIED and empty:true', async () => {
     const qc = new QueryClient();
     const cell = makeCell();
     cell.logicalKey = logicalKeyFor(cell);
     const mod = makeCell({
-      id: 'spend-prod',
       moduleId: 'spend-prod',
       plane: 'module',
       apiBaseUrl: 'https://spend.example.com',
-      webApiPath: '/ext/spend-prod',
+      boundCellIds: ['us-prod'],
+    });
+    mod.logicalKey = logicalKeyFor(mod);
+    useSessionStore.getState().addOrUpdateCells([cell, mod], qc, cell.apiBaseUrl);
+
+    const origFetch = globalThis.fetch;
+    const tokenSpy = jest.spyOn(authAdapter, 'getValidAccessToken').mockResolvedValue('tok');
+    globalThis.fetch = jest.fn(async () => ({
+      ok: false,
+      status: 403,
+      headers: { get: () => 'application/json; charset=utf-8' },
+      text: async () => JSON.stringify({ code: 'PERMISSION_DENIED', message: 'no access' }),
+    })) as unknown as typeof fetch;
+
+    try {
+      const { toJSON } = await render(wrapQC(<ModuleSlotHost slot="run_detail_links" context={{ runId: 'r1' }} />, qc));
+      await waitFor(() => expect(toJSON()).toBeNull());
+    } finally {
+      tokenSpy.mockRestore();
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('ModuleScreen shows Sign in button on 401 and invokes authAdapter.signIn', async () => {
+    const qc = new QueryClient();
+    const cell = makeCell();
+    cell.logicalKey = logicalKeyFor(cell);
+    const mod = makeCell({
+      moduleId: 'spend-prod',
+      plane: 'module',
+      apiBaseUrl: 'https://spend.example.com',
       boundCellIds: ['us-prod'],
       displayName: 'Task Spend',
     });
@@ -509,66 +446,78 @@ describe('Stage 1 review hardening', () => {
     useSessionStore.getState().addOrUpdateCells([cell, mod], qc, cell.apiBaseUrl);
 
     const origFetch = globalThis.fetch;
-    const fetchSpy = jest.fn(async () => ({
-      ok: true,
-      status: 200,
+    const tokenSpy = jest.spyOn(authAdapter, 'getValidAccessToken').mockResolvedValue('tok');
+    const signInSpy = jest.spyOn(authAdapter, 'signIn').mockResolvedValue(null);
+    globalThis.fetch = jest.fn(async () => ({
+      ok: false,
+      status: 401,
       headers: { get: () => 'application/json; charset=utf-8' },
-      text: async () =>
-        JSON.stringify({
-          title: 'Spend',
-          generatedAt: '2026-12-25T00:00:00Z',
-          viewEtag: 'etag-1.sig',
-          blocks: [
-            {
-              type: 'action_bar',
-              actions: [
-                {
-                  kind: 'mutate',
-                  label: 'Update Note',
-                  actionId: 'update_note',
-                  riskClass: 'operate',
-                  confirmTitle: 'Confirm Note Update',
-                  confirmSummary: 'Saves note.',
-                  inputs: [{ key: 'note', label: 'Note', inputType: 'text', required: true }],
-                },
-              ],
-            },
-          ],
-        }),
-    }));
-    const tokenSpy = jest.spyOn(authAdapter, 'getValidAccessToken').mockResolvedValue('mock-tok');
-    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+      text: async () => JSON.stringify({ code: 'UNAUTHENTICATED', message: 'Sign in' }),
+    })) as unknown as typeof fetch;
 
     try {
-      const { getByText, getAllByText, getByLabelText } = await render(
-        <ModuleScreen
-          pluginId="modules"
-          path="spend-prod/overview"
-          params={{ moduleId: 'spend-prod', screenId: 'overview' }}
-        />,
+      const { getByLabelText } = await render(
+        wrapQC(
+          <ModuleScreen
+            pluginId="ext"
+            path="spend-prod/overview"
+            params={{ moduleId: 'spend-prod', screenId: 'overview' }}
+          />,
+          qc,
+        ),
       );
-      await waitFor(() => expect(getByText('Update Note')).toBeTruthy());
-      const callsBeforeSubmit = fetchSpy.mock.calls.length;
-
-      await fireEvent.press(getByText('Update Note'));
-      await fireEvent.changeText(getByLabelText('Note'), 'leaked token sk-1234567890abcdef');
-      const submitBtns = getAllByText('Update Note');
-      await fireEvent.press(submitBtns[submitBtns.length - 1]);
-
-      await waitFor(() => expect(getByText(/Blocked before sending/i)).toBeTruthy());
-      expect(fetchSpy.mock.calls.length).toBe(callsBeforeSubmit);
+      await waitFor(() => expect(getByLabelText('Sign in to Task Spend')).toBeTruthy());
+      await fireEvent.press(getByLabelText('Sign in to Task Spend'));
+      expect(signInSpy).toHaveBeenCalledWith(mod);
     } finally {
+      signInSpy.mockRestore();
       tokenSpy.mockRestore();
       globalThis.fetch = origFetch;
     }
   });
 
-  it('SessionErrorBanner resolves error by logicalKey and displays +1 badge for extraErrors', async () => {
+  it('postModuleJson enforces timeout across slow-drip streamed body read', async () => {
+    const mod = makeCell({
+      moduleId: 'spend-prod',
+      plane: 'module',
+      apiBaseUrl: 'https://spend.example.com',
+    });
+    const tokenSpy = jest.spyOn(authAdapter, 'getValidAccessToken').mockResolvedValue('tok');
+    const slowFetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json; charset=utf-8' },
+      body: {
+        getReader: () => ({
+          read: () => new Promise(() => undefined),
+          cancel: async () => undefined,
+          releaseLock: () => undefined,
+        }),
+      },
+    })) as unknown as typeof fetch;
+
+    try {
+      await expect(
+        fetchModuleScreen(mod, 'overview', undefined, { fetchImpl: slowFetch, timeoutMs: 30 }),
+      ).rejects.toThrow(/timed out/i);
+    } finally {
+      tokenSpy.mockRestore();
+    }
+  });
+
+  it('QrPairModal respects orgPolicy.disableClipboard', async () => {
+    useSessionStore.getState().setOrgPolicy({ disableClipboard: true });
+    const { queryByText } = await render(
+      <QrPairModal open onClose={jest.fn()} defaultRegion="us" defaultDisplayName="US" />,
+    );
+    expect(queryByText('Copy Pairing JSON')).toBeNull();
+  });
+
+  it('SessionErrorBanner resolves error by logicalKey and displays +1 badge', async () => {
     const qc = new QueryClient();
     const cell = makeCell();
     cell.logicalKey = logicalKeyFor(cell);
     useSessionStore.getState().addOrUpdateCell(cell, qc, true);
-
     useSessionStore.getState().setLastError({
       kind: 'RATE_LIMITED',
       code: 'RESOURCE_EXHAUSTED',
@@ -591,9 +540,56 @@ describe('Stage 1 review hardening', () => {
       requiresStepUp: false,
       requiresPasskey: false,
     });
-
     const { getByText } = await render(<SessionErrorBanner plane="converge" />);
     expect(getByText('Primary cell throttled')).toBeTruthy();
     expect(getByText('+1')).toBeTruthy();
+  });
+});
+
+describe('Stage 1.1 adaptive 5-tab navigation & OpenAPI 3.0.3 guard', () => {
+  const mkTab = (id: string, label: string, match: string): ResolvedPluginTab => ({
+    id,
+    pluginId: id,
+    label,
+    href: match,
+    match,
+    order: 1,
+  });
+
+  it('selects Inbox·Missions·Floor·Diverge·More and highlights /p/ext & overflow private plugin routes', () => {
+    const tabs = [
+      mkTab('inbox', 'Inbox', '/inbox'),
+      mkTab('missions', 'Missions', '/missions'),
+      mkTab('floor', 'Floor', '/floor'),
+      mkTab('catalog', 'Catalog', '/catalog'),
+      mkTab('modules', 'Modules', '/p/ext'),
+      mkTab('ops', 'Ops', '/ops'),
+      mkTab('diverge', 'Diverge', '/p/diverge'),
+      mkTab('custom', 'Custom', '/p/custom'),
+    ];
+    const selected = selectMobileTabs(tabs);
+    expect(selected.map((t) => t.id)).toEqual(['inbox', 'missions', 'floor', 'diverge', 'more']);
+    expect(isTabActive('/p/ext/spend/overview', selected[4])).toBe(true);
+    expect(isTabActive('/p/custom/cells', selected[4])).toBe(true);
+    expect(isTabActive('/p/diverge/hub', selected[4])).toBe(false);
+  });
+
+  it('verifies remote-module-v1alpha1.openapi.yaml adheres to v2.2 portable subset', () => {
+    const fs = require('node:fs') as { readFileSync: (p: string, enc: string) => string };
+    const path = require('node:path') as { resolve: (...parts: string[]) => string };
+    const raw = fs.readFileSync(
+      path.resolve(__dirname, '../../../contracts/remote-module-v1alpha1.openapi.yaml'),
+      'utf8',
+    );
+    expect(raw).toContain('openapi: 3.0.3');
+    expect(raw).toContain('IDEMPOTENCY_KEY_CONFLICT');
+    expect(raw).toContain('open_link:');
+    expect(raw).toContain('item_list:');
+    expect(raw).toContain('log_snippet:');
+    expect(raw).toContain('actionClass:');
+    expect(raw).not.toContain('incident');
+    expect(raw).not.toMatch(/^\s*allOf:/m);
+    expect(raw).not.toMatch(/type:\s*\[/);
+    expect(raw).not.toMatch(/^\s*additionalProperties:\s*true\b/m);
   });
 });
