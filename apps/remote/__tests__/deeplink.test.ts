@@ -89,15 +89,31 @@ describe('origin-first deep-link routing', () => {
       expect(res.params?.note).toBe('ok');
     }
 
-    // Traversal, dots, single-segment /p/<id>, forbidden keys, >8 keys, oversized value, DLP match rejected.
+    // Traversal, dots, single-segment /p/<id>, forbidden keys (case-insensitive), >8 keys, oversized value, DLP match rejected.
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/diverge', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/bad_id/sub', [usCell]).ok).toBe(false);
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/diverge/a.b', [usCell]).ok).toBe(false);
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/diverge/a?pluginId=evil', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/diverge/a?pluginid=evil', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/diverge/a?PLUGINID=evil', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/diverge/a?Path=evil', [usCell]).ok).toBe(false);
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/diverge/a?__internalFoo=1', [usCell]).ok).toBe(false);
-    expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/diverge/a?__proto__=pollute', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/diverge/a?__PROTO__=pollute', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/diverge/a?cell=evil', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/diverge/a?targetUnverified=0', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/diverge/a?id=override', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/missions/m%00bad', [usCell]).ok).toBe(false);
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/incidents/i%E2%80%AEbad', [usCell]).ok).toBe(false);
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/diverge/a?k=1&b=2&c=3&d=4&e=5&f=6&g=7&h=8&i=9', [usCell]).ok).toBe(false);
     expect(resolveOriginFirstDeepLink(`https://events-us.example.com/p/diverge/a?k=${'x'.repeat(129)}`, [usCell]).ok).toBe(false);
     expect(resolveOriginFirstDeepLink('https://events-us.example.com/p/diverge/a?k=123-45-6789', [usCell]).ok).toBe(false);
+
+    // Ambiguous universalLinkHost shared by two cells must be rejected.
+    const dupHostCell: CellConfig = {
+      ...euCell,
+      universalLinkHost: usCell.universalLinkHost,
+    };
+    expect(resolveOriginFirstDeepLink('https://events-us.example.com/ui/inbox', [usCell, dupHostCell]).ok).toBe(false);
 
     // Module plane cells must never match Universal Links.
     const moduleCell: CellConfig = {

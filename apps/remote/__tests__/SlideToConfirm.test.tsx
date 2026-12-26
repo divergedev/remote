@@ -50,11 +50,12 @@ describe('SlideToConfirm', () => {
     expect(onConfirm).toHaveBeenCalledWith('incident response');
   });
 
-  it('uses two-step armed confirmation on web with cancel and 5s auto-reset', async () => {
+  it('uses two-step armed confirmation on web with cooldown, Escape/cancel, prop-change reset, and 8s auto-reset', async () => {
     jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
     Object.defineProperty(Platform, 'OS', { value: 'web', configurable: true });
     const onConfirm = jest.fn();
-    const { getByLabelText, queryByLabelText } = await render(
+    const view = await render(
       <SlideToConfirm
         label="Pause Factory"
         confirmLabel="Pause"
@@ -63,28 +64,54 @@ describe('SlideToConfirm', () => {
     );
 
     // 1st click arms; does NOT confirm.
-    await fireEvent.press(getByLabelText('Pause: Pause Factory'));
+    await fireEvent.press(view.getByLabelText('Pause: Pause Factory'));
     expect(onConfirm).not.toHaveBeenCalled();
-    expect(getByLabelText('Click again to confirm: Pause Factory')).toBeTruthy();
+    expect(view.getByLabelText('Press again to confirm: Pause Factory')).toBeTruthy();
+
+    // Immediate double-click within 350ms cooldown is ignored.
+    await fireEvent.press(view.getByLabelText('Press again to confirm: Pause Factory'));
+    expect(onConfirm).not.toHaveBeenCalled();
 
     // Cancel disarms.
-    await fireEvent.press(getByLabelText('Cancel: Pause Factory'));
-    expect(queryByLabelText('Click again to confirm: Pause Factory')).toBeNull();
-    expect(getByLabelText('Pause: Pause Factory')).toBeTruthy();
+    await fireEvent.press(view.getByLabelText('Cancel: Pause Factory'));
+    expect(view.queryByLabelText('Press again to confirm: Pause Factory')).toBeNull();
+    expect(view.getByLabelText('Pause: Pause Factory')).toBeTruthy();
 
-    // Auto-reset after 5s.
-    await fireEvent.press(getByLabelText('Pause: Pause Factory'));
-    expect(getByLabelText('Click again to confirm: Pause Factory')).toBeTruthy();
+    // Prop change disarms.
+    await fireEvent.press(view.getByLabelText('Pause: Pause Factory'));
+    expect(view.getByLabelText('Press again to confirm: Pause Factory')).toBeTruthy();
+    await view.rerender(
+      <SlideToConfirm
+        label="Pause Auto-Merge"
+        confirmLabel="Pause"
+        onConfirm={onConfirm}
+      />,
+    );
+    expect(view.queryByLabelText('Press again to confirm: Pause Auto-Merge')).toBeNull();
+    await view.rerender(
+      <SlideToConfirm
+        label="Pause Factory"
+        confirmLabel="Pause"
+        onConfirm={onConfirm}
+      />,
+    );
+
+    // Auto-reset after 8s.
+    await fireEvent.press(view.getByLabelText('Pause: Pause Factory'));
+    expect(view.getByLabelText('Press again to confirm: Pause Factory')).toBeTruthy();
     await act(async () => {
-      jest.advanceTimersByTime(5_000);
+      jest.advanceTimersByTime(8_000);
     });
-    expect(queryByLabelText('Click again to confirm: Pause Factory')).toBeNull();
+    expect(view.queryByLabelText('Press again to confirm: Pause Factory')).toBeNull();
 
-    // Two clicks within 5s fires onConfirm once and resets.
-    await fireEvent.press(getByLabelText('Pause: Pause Factory'));
-    await fireEvent.press(getByLabelText('Click again to confirm: Pause Factory'));
+    // Two presses spaced past 350ms cooldown inside 8s fire onConfirm once and reset.
+    await fireEvent.press(view.getByLabelText('Pause: Pause Factory'));
+    await act(async () => {
+      jest.advanceTimersByTime(400);
+    });
+    await fireEvent.press(view.getByLabelText('Press again to confirm: Pause Factory'));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenCalledWith('');
-    expect(queryByLabelText('Click again to confirm: Pause Factory')).toBeNull();
+    expect(view.queryByLabelText('Press again to confirm: Pause Factory')).toBeNull();
   });
 });

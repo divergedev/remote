@@ -25,6 +25,13 @@ describe('buildExpoConfig', () => {
     expect(cfg.updates).toBeUndefined();
 
     expect(findPlugin(cfg.plugins, 'expo-updates')).toBeUndefined();
+    expect(findPlugin(cfg.plugins, 'expo-build-properties')).toEqual([
+      'expo-build-properties',
+      {
+        ios: { deploymentTarget: '17.4' },
+        android: { minSdkVersion: 31 },
+      },
+    ]);
     expect(findPlugin(cfg.plugins, 'expo-secure-store')).toEqual([
       'expo-secure-store',
       { configureAndroidBackup: false },

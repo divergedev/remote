@@ -104,6 +104,7 @@ async function runPKCEFlow(cell: CellConfig, opts: SignInOptions = {}): Promise<
   // Uses iOS 17.4+ ASWebAuthenticationSession.Callback.https(host:path:) when preferUniversalLinks is true.
   const browserResult = await WebBrowser.openAuthSessionAsync(authUrl, cell.redirectUri, {
     preferUniversalLinks: true,
+    preferEphemeralSession: false,
   });
   if (browserResult.type !== 'success' || !browserResult.url) {
     throw new Error('Authentication was canceled.');
@@ -147,7 +148,29 @@ export const authAdapter: AuthAdapter = {
     return runPKCEFlow(cell, { promptLogin: true, maxAgeZero: true });
   },
   async signOut(cell) {
+    const stored = await nativeTokenManager.getStoredTokens(cell.apiBaseUrl);
     await nativeTokenManager.clearTokens(cell.apiBaseUrl);
+    const tokenToRevoke = stored?.refreshToken || stored?.accessToken;
+    if (!tokenToRevoke || !cell.issuer) {
+      return;
+    }
+    try {
+      const discovery = await discoverEndpoints(cell.issuer);
+      if (discovery?.revocationEndpoint && typeof AuthSession.revokeAsync === 'function') {
+        await AuthSession.revokeAsync(
+          {
+            clientId: cell.mobileClientId,
+            token: tokenToRevoke,
+            tokenTypeHint: stored?.refreshToken
+              ? AuthSession.TokenTypeHint?.RefreshToken
+              : AuthSession.TokenTypeHint?.AccessToken,
+          },
+          discovery,
+        );
+      }
+    } catch {
+      // Best-effort RFC 7009 revocation; local Keychain wipe already completed.
+    }
   },
   async getValidAccessToken(cell, forceRefresh = false) {
     const devToken = this.getDevBypassToken(cell);

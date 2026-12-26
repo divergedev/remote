@@ -541,8 +541,7 @@ export function PairScreen() {
                     await Promise.allSettled(
                       registry.getPlugins().map((plugin) => plugin.onCellUnpair?.(cell)),
                     );
-                    await authAdapter.signOut(cell);
-                    removeCell(cell.apiBaseUrl, qc);
+                    await removeCell(cell.apiBaseUrl, qc);
                   }}
                   style={[styles.secondaryBtn, { borderColor: theme.danger }]}
                 >

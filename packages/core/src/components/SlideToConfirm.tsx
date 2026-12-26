@@ -23,7 +23,8 @@ export interface SlideToConfirmProps {
 }
 
 const THUMB_SIZE = 44;
-const WEB_ARM_TIMEOUT_MS = 5_000;
+const WEB_ARM_TIMEOUT_MS = 8_000;
+const WEB_ARM_COOLDOWN_MS = 350;
 
 async function triggerHaptic(): Promise<void> {
   if (Platform.OS === 'web') {
@@ -53,6 +54,8 @@ export function SlideToConfirm({
   const [offsetX, setOffsetX] = useState(0);
   const [webArmed, setWebArmed] = useState(false);
   const armTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const armedAtRef = useRef<number>(0);
+  const confirmInFlightRef = useRef(false);
   const maxSlide = Math.max(trackWidth - THUMB_SIZE - 8, 1);
 
   const reasonMissing = requireReason && reason.trim().length === 0;
@@ -67,6 +70,7 @@ export function SlideToConfirm({
 
   const resetWebArm = () => {
     clearArmTimer();
+    armedAtRef.current = 0;
     setWebArmed(false);
   };
 
@@ -79,15 +83,42 @@ export function SlideToConfirm({
     };
   }, [isBlocked]);
 
-  const fireConfirm = () => {
-    if (isBlocked) {
+  useEffect(() => {
+    resetWebArm();
+  }, [label, confirmLabel, onConfirm]);
+
+  useEffect(() => {
+    if (
+      Platform.OS !== 'web' ||
+      !webArmed ||
+      typeof window === 'undefined' ||
+      typeof window.addEventListener !== 'function'
+    ) {
       return;
     }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        resetWebArm();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener?.('keydown', onKeyDown);
+    };
+  }, [webArmed]);
+
+  const fireConfirm = () => {
+    if (isBlocked || confirmInFlightRef.current) {
+      return;
+    }
+    confirmInFlightRef.current = true;
     resetWebArm();
     void triggerHaptic();
     const submitted = reason.trim();
     setOffsetX(0);
-    void onConfirm(submitted);
+    void Promise.resolve(onConfirm(submitted)).finally(() => {
+      confirmInFlightRef.current = false;
+    });
   };
 
   const handleWebPress = () => {
@@ -95,12 +126,17 @@ export function SlideToConfirm({
       return;
     }
     if (!webArmed) {
+      armedAtRef.current = Date.now();
       setWebArmed(true);
       clearArmTimer();
       armTimerRef.current = setTimeout(() => {
         armTimerRef.current = null;
+        armedAtRef.current = 0;
         setWebArmed(false);
       }, WEB_ARM_TIMEOUT_MS);
+      return;
+    }
+    if (Date.now() - armedAtRef.current < WEB_ARM_COOLDOWN_MS) {
       return;
     }
     fireConfirm();
@@ -159,40 +195,50 @@ export function SlideToConfirm({
       ) : null}
 
       {Platform.OS === 'web' ? (
-        <View style={styles.webRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={
-              webArmed ? `Click again to confirm: ${label}` : `${confirmLabel}: ${label}`
-            }
-            accessibilityState={{ disabled: isBlocked, busy }}
-            disabled={isBlocked}
-            onPress={handleWebPress}
-            style={[
-              styles.webBtn,
-              { backgroundColor: isBlocked ? theme.border : accent },
-            ]}
-          >
-            <Text style={[styles.webBtnText, { color: isBlocked ? theme.textMuted : '#ffffff' }]}>
-              {busy
-                ? 'Working...'
-                : webArmed
-                  ? `Click again to confirm: ${label}`
-                  : `${confirmLabel}: ${label}`}
-            </Text>
-          </Pressable>
-          {webArmed ? (
+        <View style={styles.webWrap}>
+          <View style={styles.webRow}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Cancel: ${label}`}
-              onPress={resetWebArm}
+              accessibilityLabel={
+                webArmed ? `Press again to confirm: ${label}` : `${confirmLabel}: ${label}`
+              }
+              accessibilityState={{ disabled: isBlocked, busy }}
+              disabled={isBlocked}
+              onPress={handleWebPress}
               style={[
-                styles.webCancelBtn,
-                { borderColor: theme.border, backgroundColor: theme.surface },
+                styles.webBtn,
+                { backgroundColor: isBlocked ? theme.border : accent },
               ]}
             >
-              <Text style={[styles.webCancelText, { color: theme.text }]}>Cancel</Text>
+              <Text style={[styles.webBtnText, { color: isBlocked ? theme.textMuted : '#ffffff' }]}>
+                {busy
+                  ? 'Working...'
+                  : webArmed
+                    ? `Press again to confirm: ${label}`
+                    : `${confirmLabel}: ${label}`}
+              </Text>
             </Pressable>
+            {webArmed ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Cancel: ${label}`}
+                onPress={resetWebArm}
+                style={[
+                  styles.webCancelBtn,
+                  { borderColor: theme.border, backgroundColor: theme.surface },
+                ]}
+              >
+                <Text style={[styles.webCancelText, { color: theme.text }]}>Cancel</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {webArmed ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[styles.webLiveHint, { color: theme.textMuted }]}
+            >
+              Confirmation armed for {label}. Press again to confirm or press Escape to cancel.
+            </Text>
           ) : null}
         </View>
       ) : (
@@ -278,6 +324,9 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontSize: 14,
   },
+  webWrap: {
+    gap: 4,
+  },
   webRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -285,13 +334,16 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   webBtn: {
-    flex: 1,
+    alignSelf: 'flex-start',
     minWidth: 180,
     height: 44,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 18,
+  },
+  webLiveHint: {
+    fontSize: 12,
   },
   webBtnText: {
     fontSize: 14,

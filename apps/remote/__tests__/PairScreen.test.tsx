@@ -739,11 +739,11 @@ describe('PairScreen anti-phishing trust confirmation', () => {
     await fireEvent.press(view.getByLabelText('Trust & Sign In'));
 
     await waitFor(() => {
-      expect(authAdapter.signOut).toHaveBeenCalledTimes(1);
+      expect(authAdapter.signOut).toHaveBeenCalledTimes(2);
     });
-    expect((authAdapter.signOut as jest.Mock).mock.calls[0][0].apiBaseUrl).toBe(
-      'https://diverge-us.example.com',
-    );
+    const signedOutUrls = (authAdapter.signOut as jest.Mock).mock.calls.map((c) => c[0].apiBaseUrl);
+    expect(signedOutUrls).toContain(inactivePaired.apiBaseUrl);
+    expect(signedOutUrls).toContain('https://diverge-us.example.com');
     expect(useSessionStore.getState().pairedCells).toEqual([activeCell]);
     expect(mockReplace).not.toHaveBeenCalled();
   });

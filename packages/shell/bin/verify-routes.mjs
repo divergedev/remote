@@ -51,9 +51,13 @@ for (const rel of REQUIRED_FILES) {
   }
 }
 
+function stripComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+}
+
 for (const check of EXPORT_CHECKS) {
   const full = path.join(appDir, check.file);
-  const content = fs.readFileSync(full, 'utf8');
+  const content = stripComments(fs.readFileSync(full, 'utf8'));
   if (!check.pattern.test(content)) {
     fail(`${path.relative(process.cwd(), full)} must provide ${check.label}`);
   }

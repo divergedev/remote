@@ -67,16 +67,17 @@ export function isTrustedConfirmationUrl(
   } else if (protocol !== 'https:') {
     return false;
   }
-  if (opts?.allowedOrigin !== undefined) {
-    let expectedOrigin: string;
-    try {
-      expectedOrigin = new URL(opts.allowedOrigin).origin;
-    } catch {
-      return false;
-    }
-    if (parsed.origin !== expectedOrigin) {
-      return false;
-    }
+  if (!opts?.allowedOrigin || !opts.allowedOrigin.trim()) {
+    return false;
+  }
+  let expectedOrigin: string;
+  try {
+    expectedOrigin = new URL(opts.allowedOrigin).origin;
+  } catch {
+    return false;
+  }
+  if (parsed.origin !== expectedOrigin) {
+    return false;
   }
   return true;
 }

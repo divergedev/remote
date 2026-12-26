@@ -107,6 +107,13 @@ export function buildExpoConfig(
     },
     plugins: [
       'expo-router',
+      [
+        'expo-build-properties',
+        {
+          ios: { deploymentTarget: '17.4' },
+          android: { minSdkVersion: 31 },
+        },
+      ],
       ['expo-secure-store', { configureAndroidBackup: false }],
       [
         'expo-camera',

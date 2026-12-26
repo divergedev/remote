@@ -20,27 +20,55 @@ export function SessionErrorBanner({
 }: SessionErrorBannerProps) {
   const pairedCells = useSessionStore((s) => s.pairedCells);
   const activeCell = useSessionStore((s) => s.getActiveCell());
+  const normalizedPlane = plane?.trim().toLowerCase();
+  const activePlaneCell = useSessionStore((s) =>
+    normalizedPlane ? s.getActiveCellForPlane(normalizedPlane) : s.getActiveCell(),
+  );
   const errorsByKey = useSessionStore((s) => s.errorsByKey);
   const lastError = useSessionStore((s) => s.lastError);
   const clearErrorForKey = useSessionStore((s) => s.clearErrorForKey);
   const setLastError = useSessionStore((s) => s.setLastError);
 
-  const normalizedPlane = plane?.trim().toLowerCase();
+  const hasOwn = (key: string) => Object.prototype.hasOwnProperty.call(errorsByKey, key);
 
   let visibleError = null as typeof lastError;
   let visibleErrorKey: string | null = null;
   if (normalizedPlane) {
-    for (const [key, err] of Object.entries(errorsByKey)) {
-      if ((err.plane ?? 'converge').trim().toLowerCase() === normalizedPlane) {
-        visibleError = err;
-        visibleErrorKey = key;
-        break;
+    if (activePlaneCell && hasOwn(activePlaneCell.apiBaseUrl)) {
+      const candidate = errorsByKey[activePlaneCell.apiBaseUrl];
+      if ((candidate.plane ?? 'converge').trim().toLowerCase() === normalizedPlane) {
+        visibleError = candidate;
+        visibleErrorKey = activePlaneCell.apiBaseUrl;
       }
     }
-    if (!visibleError && lastError && (lastError.plane ?? 'converge').trim().toLowerCase() === normalizedPlane) {
+    if (!visibleError && hasOwn(normalizedPlane)) {
+      const candidate = errorsByKey[normalizedPlane];
+      if ((candidate.plane ?? 'converge').trim().toLowerCase() === normalizedPlane) {
+        visibleError = candidate;
+        visibleErrorKey = normalizedPlane;
+      }
+    }
+    if (!visibleError && !activePlaneCell) {
+      for (const [key, err] of Object.entries(errorsByKey)) {
+        if ((err.plane ?? 'converge').trim().toLowerCase() === normalizedPlane) {
+          visibleError = err;
+          visibleErrorKey = key;
+          break;
+        }
+      }
+    }
+    if (
+      !visibleError &&
+      lastError &&
+      (lastError.plane ?? 'converge').trim().toLowerCase() === normalizedPlane &&
+      (!activePlaneCell || !lastError.cellUrl || lastError.cellUrl === activePlaneCell.apiBaseUrl)
+    ) {
       visibleError = lastError;
       visibleErrorKey = lastError.cellUrl || normalizedPlane;
     }
+  } else if (activeCell && hasOwn(activeCell.apiBaseUrl)) {
+    visibleError = errorsByKey[activeCell.apiBaseUrl];
+    visibleErrorKey = activeCell.apiBaseUrl;
   } else if (lastError) {
     visibleError = lastError;
     visibleErrorKey = lastError.cellUrl || (lastError.plane ?? 'converge').trim().toLowerCase();
@@ -50,9 +78,11 @@ export function SessionErrorBanner({
   const targetCell = visibleError?.cellUrl
     ? (pairedCells.find((c) => c.apiBaseUrl === visibleError.cellUrl) ?? null)
     : visibleError?.plane
-      ? (pairedCells.find(
-          (c) => (c.plane ?? 'converge').trim().toLowerCase() === errorPlane,
-        ) ?? null)
+      ? (activePlaneCell ??
+          pairedCells.find(
+            (c) => (c.plane ?? 'converge').trim().toLowerCase() === errorPlane,
+          ) ??
+          null)
       : activeCell;
 
   const clearVisibleError = () => {
@@ -98,19 +128,14 @@ export function SessionErrorBanner({
     if (!visibleError) {
       return;
     }
-    if (visibleError.requiresStepUp && targetCell) {
-      try {
-        await authAdapter.stepUp(targetCell);
-        clearVisibleError();
-        await onRefresh?.();
-      } catch {
-        // Keep alert visible on failed/canceled step-up.
-      }
+    if (visibleError.requiresStepUp && errorPlane === 'module') {
+      clearVisibleError();
+      await onRefresh?.();
       return;
     }
     if (visibleError.requiresStepUp && Platform.OS === 'web') {
       const trustedUrl = resolveTrustedWebUrl();
-      void authAdapter.stepUp({
+      const fallbackCell = {
         id: 'web',
         plane: normalizedPlane ?? 'converge',
         apiBaseUrl: typeof window !== 'undefined' ? window.location.origin : '',
@@ -122,7 +147,21 @@ export function SessionErrorBanner({
         redirectUri: '',
         cellRegion,
         displayName: '',
+      };
+      void authAdapter.stepUp({
+        ...(targetCell ?? fallbackCell),
+        webBaseUrl: trustedUrl,
       });
+      return;
+    }
+    if (visibleError.requiresStepUp && targetCell) {
+      try {
+        await authAdapter.stepUp(targetCell);
+        clearVisibleError();
+        await onRefresh?.();
+      } catch {
+        // Keep alert visible on failed/canceled step-up.
+      }
       return;
     }
     clearVisibleError();

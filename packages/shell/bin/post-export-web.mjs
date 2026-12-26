@@ -38,7 +38,7 @@ function findWorkspaceRoot(startDir) {
     }
     const parent = path.dirname(cur);
     if (parent === cur) {
-      return path.resolve(startDir, '../..');
+      fail(`could not locate workspace root package.json above ${startDir}`);
     }
     cur = parent;
   }
@@ -70,6 +70,7 @@ function collectPackageJsons(root) {
   collectGroupPackageJsons(path.join(root, 'packages'), results);
   collectGroupPackageJsons(path.join(root, 'apps'), results);
   collectGroupPackageJsons(path.join(root, 'vendor', 'remote', 'packages'), results);
+  collectGroupPackageJsons(path.join(root, 'node_modules', '@divergedev'), results);
   return results;
 }
 
@@ -82,11 +83,21 @@ function checkDepName(sourceLabel, dep) {
   }
 }
 
+const DEP_SECTIONS = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
 for (const pkgPath of collectPackageJsons(repoRoot)) {
   const pkgJson = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-  const allDeps = { ...pkgJson.dependencies, ...pkgJson.devDependencies };
-  for (const dep of Object.keys(allDeps)) {
-    checkDepName(path.relative(repoRoot, pkgPath), dep);
+  const relLabel = path.relative(repoRoot, pkgPath);
+  for (const section of DEP_SECTIONS) {
+    const deps = pkgJson[section];
+    if (!deps || typeof deps !== 'object') {
+      continue;
+    }
+    for (const [dep, spec] of Object.entries(deps)) {
+      checkDepName(`${relLabel} (${section})`, dep);
+      if (typeof spec === 'string') {
+        checkDepName(`${relLabel} (${section}:${dep})`, spec);
+      }
+    }
   }
 }
 
@@ -121,8 +132,10 @@ if (jsFiles.length !== 1) {
 }
 const bundleRelPath = `_expo/static/js/web/${jsFiles[0]}`;
 const bundleContent = fs.readFileSync(path.join(webJsDir, jsFiles[0]), 'utf8');
-if (bundleContent.includes('localStorage')) {
-  fail(`web bundle ${bundleRelPath} must not reference localStorage (Zero Browser Storage invariant)`);
+for (const storageApi of ['localStorage', 'sessionStorage', 'indexedDB']) {
+  if (bundleContent.includes(storageApi)) {
+    fail(`web bundle ${bundleRelPath} must not reference ${storageApi} (Zero Browser Storage invariant)`);
+  }
 }
 
 // 3. Remove source maps so they cannot be embedded or served.

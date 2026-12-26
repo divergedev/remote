@@ -1,5 +1,9 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { extractConfirmationUrl, parseConvergeError } from '@divergedev/remote-core/api/errors';
+import {
+  extractConfirmationUrl,
+  isTrustedConfirmationUrl,
+  parseConvergeError,
+} from '@divergedev/remote-core/api/errors';
 
 describe('parseConvergeError', () => {
   it('classifies all 9 operational error modes', () => {
@@ -64,5 +68,16 @@ describe('parseConvergeError', () => {
         allowedOrigin: 'http://127.0.0.1:5273',
       }),
     ).toBe('http://127.0.0.1:5273/ui/ops');
+
+    // Fail closed when allowedOrigin is omitted.
+    expect(isTrustedConfirmationUrl('https://studio.example.com/ui/ops')).toBe(false);
+    expect(
+      parseConvergeError(
+        new ConnectError(
+          'HUMAN_CONFIRMATION_REQUIRED (confirm at: https://studio.example.com/ui/ops)',
+          Code.PermissionDenied,
+        ),
+      ).confirmationUrl,
+    ).toBeUndefined();
   });
 });

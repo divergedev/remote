@@ -153,7 +153,7 @@ describe('TokenManager single-flight refresh mutex', () => {
     expect(r1).toBe('stepup-access-1');
     expect((await store.get(cell.apiBaseUrl))?.accessToken).toBe('stepup-access-1');
 
-    // Case 2: stale reject after saveTokens
+    // Case 2: stale reject after saveTokens returns fresh step-up token without firing onSessionExpired
     mode = 'reject';
     const p2 = manager.getValidAccessToken(cell, true);
     await new Promise<void>((r) => setImmediate(r));
@@ -163,8 +163,53 @@ describe('TokenManager single-flight refresh mutex', () => {
       expiresAtMs: 10_000_000,
     });
     rejectRefresh(new Error('invalid_grant'));
-    await expect(p2).rejects.toBeInstanceOf(SessionExpiredError);
+    await expect(p2).resolves.toBe('stepup-access-2');
     expect(expiredCells).toEqual([]);
     expect((await store.get(cell.apiBaseUrl))?.accessToken).toBe('stepup-access-2');
+  });
+
+  it('does not wipe newer step-up tokens when a no-refreshToken store.get finishes late', async () => {
+    let releaseGet!: (val: TokenSet | null) => void;
+    let firstGet = true;
+    const backed = new MemoryTokenStore();
+    const wrappedStore = {
+      async get(key: string): Promise<TokenSet | null> {
+        if (firstGet) {
+          firstGet = false;
+          return new Promise<TokenSet | null>((resolve) => {
+            releaseGet = resolve;
+          });
+        }
+        return backed.get(key);
+      },
+      set: (key: string, tokens: TokenSet) => backed.set(key, tokens),
+      delete: (key: string) => backed.delete(key),
+    };
+
+    const expiredCells: string[] = [];
+    const manager = new TokenManager({
+      store: wrappedStore,
+      now: () => 1_000_000,
+      onSessionExpired: (k) => expiredCells.push(k),
+      refreshFn: async () => {
+        throw new Error('should not refresh');
+      },
+    });
+
+    const p = manager.getValidAccessToken(cell);
+    await new Promise<void>((r) => setImmediate(r));
+    await manager.saveTokens(cell.apiBaseUrl, {
+      accessToken: 'fresh-stepup',
+      refreshToken: 'rt-fresh',
+      expiresAtMs: 10_000_000,
+    });
+    releaseGet({
+      accessToken: 'stale-no-refresh',
+      expiresAtMs: 0,
+    });
+
+    await expect(p).resolves.toBe('fresh-stepup');
+    expect(expiredCells).toEqual([]);
+    expect((await backed.get(cell.apiBaseUrl))?.accessToken).toBe('fresh-stepup');
   });
 });

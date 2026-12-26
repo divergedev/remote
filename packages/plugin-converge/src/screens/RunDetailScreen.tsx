@@ -209,7 +209,7 @@ export default function RunWorkbenchScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <SessionErrorBanner />
+      <SessionErrorBanner plane="converge" />
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <Text accessibilityRole="header" style={[styles.heading, { color: theme.text }]}>
           Run Workbench: {workflowId}

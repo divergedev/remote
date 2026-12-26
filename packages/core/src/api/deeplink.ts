@@ -19,16 +19,22 @@ const EXACT_ROUTES: Record<string, string> = {
   '/pair': '/pair',
 };
 
+const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const PLUGIN_SEGMENT_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const MAX_QUERY_KEYS = 8;
 const MAX_QUERY_VAL_LEN = 128;
 const BIDI_AND_CONTROL_RE =
+  /[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/;
+const BIDI_AND_CONTROL_GLOBAL_RE =
   /[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/g;
 const FORBIDDEN_QUERY_KEYS = new Set([
-  'pluginId',
+  'pluginid',
   'path',
   'screen',
   'params',
+  'cell',
+  'targetunverified',
+  'id',
   '__proto__',
   'constructor',
   'prototype',
@@ -67,6 +73,9 @@ function normalizeTargetPath(rawPathname: string): string | null {
     if (segments.length < 2) {
       return null;
     }
+    if (!PLUGIN_ID_RE.test(segments[0])) {
+      return null;
+    }
     for (const seg of segments) {
       if (!seg || seg.includes('.') || !PLUGIN_SEGMENT_RE.test(seg)) {
         return null;
@@ -87,7 +96,13 @@ function normalizeTargetPath(rawPathname: string): string | null {
       } catch {
         return null;
       }
-      if (decoded && !decoded.includes('/') && !decoded.includes('.') && !/\s/.test(decoded)) {
+      if (
+        decoded &&
+        !BIDI_AND_CONTROL_RE.test(decoded) &&
+        !decoded.includes('/') &&
+        !decoded.includes('.') &&
+        !/\s/.test(decoded)
+      ) {
         return `${prefix}${encodeURIComponent(decoded)}`;
       }
       return null;
@@ -108,18 +123,18 @@ function sanitizeQueryParams(
     return { ok: false, error: `Deep link exceeds maximum of ${MAX_QUERY_KEYS} query parameters.` };
   }
   const clean: Record<string, string> = Object.create(null);
-  let keyCount = 0;
   for (const [rawKey, rawValue] of entries) {
     const key = rawKey.trim();
+    const lowerKey = key.toLowerCase();
     if (
       !key ||
-      FORBIDDEN_QUERY_KEYS.has(key) ||
+      FORBIDDEN_QUERY_KEYS.has(lowerKey) ||
       /^__internal/i.test(key) ||
-      !PLUGIN_SEGMENT_RE.test(key.toLowerCase())
+      !PLUGIN_SEGMENT_RE.test(lowerKey)
     ) {
       return { ok: false, error: `Deep link query parameter "${key}" is forbidden.` };
     }
-    const stripped = rawValue.replace(BIDI_AND_CONTROL_RE, '').trim();
+    const stripped = rawValue.replace(BIDI_AND_CONTROL_GLOBAL_RE, '').trim();
     if (stripped.length > MAX_QUERY_VAL_LEN) {
       return {
         ok: false,
@@ -132,12 +147,6 @@ function sanitizeQueryParams(
         ok: false,
         error: `Deep link query parameter "${key}" blocked by sensitive data policy.`,
       };
-    }
-    if (!(key in clean)) {
-      keyCount += 1;
-      if (keyCount > MAX_QUERY_KEYS) {
-        return { ok: false, error: `Deep link exceeds maximum of ${MAX_QUERY_KEYS} query parameters.` };
-      }
     }
     clean[key] = stripped;
   }
@@ -200,14 +209,24 @@ export function resolveOriginFirstDeepLink(rawUrl: string, pairedCells: CellConf
   const eligibleCells = pairedCells.filter(
     (c) => (c.plane ?? 'converge').trim().toLowerCase() !== 'module',
   );
-  const matchedCell = eligibleCells.find(
+  const matchedCells = eligibleCells.filter(
     (c) =>
       c.universalLinkHost.toLowerCase() === linkHost ||
       originHost(c.webBaseUrl) === linkHost ||
       originHost(c.apiBaseUrl) === linkHost,
   );
-  if (!matchedCell) {
+  if (matchedCells.length === 0) {
     return { ok: false, error: `No paired cell matches host "${linkHost}".` };
+  }
+  let matchedCell = matchedCells[0];
+  if (matchedCells.length > 1) {
+    const exactOriginMatches = matchedCells.filter(
+      (c) => originHost(c.apiBaseUrl) === linkHost || originHost(c.webBaseUrl) === linkHost,
+    );
+    if (exactOriginMatches.length !== 1) {
+      return { ok: false, error: `Ambiguous deep link host "${linkHost}" matches multiple paired cells.` };
+    }
+    matchedCell = exactOriginMatches[0];
   }
 
   const targetPath = normalizeTargetPath(parsed.pathname);

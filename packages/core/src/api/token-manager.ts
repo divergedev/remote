@@ -72,8 +72,15 @@ export class TokenManager {
 
   async getValidAccessToken(cell: CellConfig, forceRefresh = false): Promise<string> {
     const cellKey = cell.apiBaseUrl;
+    const genAtStart = this.generation.get(cellKey) ?? 0;
     const stored = await this.store.get(cellKey);
     if (!stored) {
+      if ((this.generation.get(cellKey) ?? 0) !== genAtStart) {
+        const latest = await this.store.get(cellKey);
+        if (latest && !forceRefresh && latest.expiresAtMs - this.now() > EXPIRY_LEEWAY_MS) {
+          return latest.accessToken;
+        }
+      }
       throw new SessionExpiredError(cellKey, 'UNAUTHENTICATED: No active session for this cell.');
     }
 
@@ -88,16 +95,23 @@ export class TokenManager {
     }
 
     if (!stored.refreshToken) {
+      if ((this.generation.get(cellKey) ?? 0) !== genAtStart) {
+        const newer = await this.store.get(cellKey);
+        if (newer && newer.expiresAtMs - this.now() > EXPIRY_LEEWAY_MS) {
+          return newer.accessToken;
+        }
+        throw new SessionExpiredError(cellKey, 'SESSION_EXPIRED: Session changed before refresh.');
+      }
       await this.expire(cellKey);
       throw new SessionExpiredError(cellKey);
     }
 
-    const genAtStart = this.generation.get(cellKey) ?? 0;
+    const refreshGen = this.generation.get(cellKey) ?? 0;
     let promise: Promise<TokenSet> | undefined;
     promise = (async () => {
       try {
         const next = await this.refreshFn(cell, stored.refreshToken as string);
-        if ((this.generation.get(cellKey) ?? 0) === genAtStart) {
+        if ((this.generation.get(cellKey) ?? 0) === refreshGen) {
           await this.store.set(cellKey, next);
           return next;
         }
@@ -107,8 +121,13 @@ export class TokenManager {
         }
         throw new SessionExpiredError(cellKey, 'SESSION_EXPIRED: Session was cleared during refresh.');
       } catch (err) {
-        if ((this.generation.get(cellKey) ?? 0) === genAtStart) {
+        if ((this.generation.get(cellKey) ?? 0) === refreshGen) {
           await this.expire(cellKey);
+        } else {
+          const newer = await this.store.get(cellKey);
+          if (newer) {
+            return newer;
+          }
         }
         if (err instanceof SessionExpiredError) {
           throw err;

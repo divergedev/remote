@@ -1,10 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   createRemoteQueryClient,
   PrivacyVeil,
@@ -16,6 +16,21 @@ import {
   useTheme,
   type RemotePlugin,
 } from '@divergedev/remote-core';
+
+const ROUTE_RESERVED_QUERY_KEYS = new Set([
+  'cell',
+  'targetunverified',
+  'id',
+  'pluginid',
+  'path',
+  'screen',
+  'params',
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+const CONTEXT_NOTICE_DURATION_MS = 4_000;
 
 export interface RemoteRootLayoutProps {
   appName: string;
@@ -34,12 +49,15 @@ function PluginRootBridges() {
   );
 }
 
-function RemoteShell() {
+function RemoteShellInner() {
   const router = useRouter();
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const { appName } = useRemoteApp();
   const queryClient = useMemo(() => createRemoteQueryClient(), []);
   const [deepLinkError, setDeepLinkError] = useState<string | null>(null);
+  const [contextNotice, setContextNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const activeCellUrl = useSessionStore((s) => s.activeCellUrl);
   const sessionEpoch = useSessionStore((s) => s.sessionEpoch);
@@ -48,6 +66,25 @@ function RemoteShell() {
   const markBackgrounded = useSessionStore((s) => s.markBackgrounded);
   const markForegrounded = useSessionStore((s) => s.markForegrounded);
   const setBiometricLocked = useSessionStore((s) => s.setBiometricLocked);
+
+  const showContextNotice = (msg: string) => {
+    setContextNotice(msg);
+    if (noticeTimerRef.current !== null) {
+      clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = setTimeout(() => {
+      noticeTimerRef.current = null;
+      setContextNotice(null);
+    }, CONTEXT_NOTICE_DURATION_MS);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (Platform.OS === 'web') {
@@ -108,22 +145,34 @@ function RemoteShell() {
       const cellIdMismatch =
         Boolean(currentActive?.cellId && res.cell.cellId) &&
         currentActive?.cellId !== res.cell.cellId;
-      if (state.activeCellUrl !== res.cell.apiBaseUrl || cellIdMismatch) {
+      const cellLabel = res.cell.displayName || res.cell.cellRegion.toUpperCase();
+      if (state.activeCellUrl !== res.cell.apiBaseUrl) {
         state.switchCell(res.cell.apiBaseUrl, queryClient);
+        showContextNotice(
+          cellIdMismatch
+            ? `Switched to ${cellLabel} (cell identity updated)`
+            : `Switched to ${cellLabel}`,
+        );
+      } else if (cellIdMismatch) {
+        showContextNotice(`Cell identity changed for ${cellLabel}`);
       }
       let nextPath = res.targetPath;
       const query = new URLSearchParams();
-      if (nextPath.startsWith('/incidents/')) {
+      if (
+        nextPath.startsWith('/incidents/') ||
+        nextPath.startsWith('/missions/') ||
+        nextPath.startsWith('/runs/')
+      ) {
         const plane = (res.cell.plane ?? 'converge').trim().toLowerCase();
-        if (plane === 'converge') {
+        if (nextPath.startsWith('/incidents/') && plane === 'converge') {
           query.set('cell', res.cell.apiBaseUrl);
-        } else {
+        } else if (plane !== 'converge') {
           query.set('targetUnverified', '1');
         }
       }
       if (res.params) {
         for (const [k, v] of Object.entries(res.params)) {
-          if (!query.has(k)) {
+          if (!ROUTE_RESERVED_QUERY_KEYS.has(k.toLowerCase()) && !query.has(k)) {
             query.set(k, v);
           }
         }
@@ -165,56 +214,96 @@ function RemoteShell() {
   };
 
   const sessionKey = `${activeCellUrl ?? 'web'}:${sessionEpoch}`;
+  const toastBottom = Platform.OS === 'web' ? 20 : Math.max(insets.bottom, 12) + 64;
 
   return (
-    <SafeAreaProvider>
-      <QueryClientProvider client={queryClient}>
-        <PluginRootBridges />
-        <StatusBar style={theme.isDark ? 'light' : 'dark'} />
-        <View key={sessionKey} style={[styles.root, { backgroundColor: theme.bg }]}>
-          <Stack
-            screenOptions={{
-              headerStyle: { backgroundColor: theme.surface },
-              headerTintColor: theme.text,
-              contentStyle: { backgroundColor: theme.bg },
-            }}
+    <QueryClientProvider client={queryClient}>
+      <PluginRootBridges />
+      <StatusBar style={theme.isDark ? 'light' : 'dark'} />
+      <View key={sessionKey} style={[styles.root, { backgroundColor: theme.bg }]}>
+        <Stack
+          screenOptions={{
+            headerStyle: { backgroundColor: theme.surface },
+            headerTintColor: theme.text,
+            contentStyle: { backgroundColor: theme.bg },
+          }}
+        >
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="pair" options={{ title: 'Cells & Pairing' }} />
+          <Stack.Screen name="missions/[id]" options={{ title: 'Mission Workspace' }} />
+          <Stack.Screen name="runs/[id]" options={{ title: 'Run Workbench' }} />
+          <Stack.Screen name="incidents/[id]" options={{ title: 'Incident War Room' }} />
+        </Stack>
+        {contextNotice && !deepLinkError ? (
+          <View
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            style={[
+              styles.deepLinkToast,
+              {
+                bottom: toastBottom,
+                backgroundColor: theme.surfaceAlt,
+                borderColor: theme.primary,
+              },
+            ]}
           >
-            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-            <Stack.Screen name="pair" options={{ title: 'Cells & Pairing' }} />
-            <Stack.Screen name="missions/[id]" options={{ title: 'Mission Workspace' }} />
-            <Stack.Screen name="runs/[id]" options={{ title: 'Run Workbench' }} />
-            <Stack.Screen name="incidents/[id]" options={{ title: 'Incident War Room' }} />
-          </Stack>
-          {deepLinkError ? (
-            <View
-              accessibilityRole="alert"
-              style={[
-                styles.deepLinkToast,
-                { backgroundColor: theme.dangerBg, borderColor: theme.danger },
-              ]}
+            <Text numberOfLines={2} style={[styles.deepLinkToastText, { color: theme.text }]}>
+              {contextNotice}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss context switch notice"
+              onPress={() => setContextNotice(null)}
+              style={styles.deepLinkDismiss}
             >
-              <Text style={[styles.deepLinkToastText, { color: theme.dangerText }]}>
-                Invalid deep link: {deepLinkError}
+              <Text style={[styles.deepLinkDismissText, { color: theme.primary }]}>Dismiss</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        {deepLinkError ? (
+          <View
+            accessibilityRole="alert"
+            style={[
+              styles.deepLinkToast,
+              {
+                bottom: toastBottom,
+                backgroundColor: theme.dangerBg,
+                borderColor: theme.danger,
+              },
+            ]}
+          >
+            <Text
+              numberOfLines={2}
+              style={[styles.deepLinkToastText, { color: theme.dangerText }]}
+            >
+              Invalid deep link: {deepLinkError}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss deep link error"
+              onPress={() => setDeepLinkError(null)}
+              style={styles.deepLinkDismiss}
+            >
+              <Text style={[styles.deepLinkDismissText, { color: theme.dangerText }]}>
+                Dismiss
               </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Dismiss deep link error"
-                onPress={() => setDeepLinkError(null)}
-                style={styles.deepLinkDismiss}
-              >
-                <Text style={[styles.deepLinkDismissText, { color: theme.dangerText }]}>
-                  Dismiss
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
-          <PrivacyVeil
-            visible={privacyVeilVisible}
-            locked={biometricLocked}
-            onUnlock={handleUnlock}
-          />
-        </View>
-      </QueryClientProvider>
+            </Pressable>
+          </View>
+        ) : null}
+        <PrivacyVeil
+          visible={privacyVeilVisible}
+          locked={biometricLocked}
+          onUnlock={handleUnlock}
+        />
+      </View>
+    </QueryClientProvider>
+  );
+}
+
+function RemoteShell() {
+  return (
+    <SafeAreaProvider>
+      <RemoteShellInner />
     </SafeAreaProvider>
   );
 }

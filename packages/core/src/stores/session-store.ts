@@ -7,6 +7,14 @@ import type { CellConfig } from '../types/cell';
 
 export const BIOMETRIC_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
+function emptyErrorMap(): Record<string, ParsedConvergeError> {
+  return Object.create(null) as Record<string, ParsedConvergeError>;
+}
+
+function cloneErrorMap(src: Record<string, ParsedConvergeError>): Record<string, ParsedConvergeError> {
+  return Object.assign(emptyErrorMap(), src);
+}
+
 function errorKeyFor(err: ParsedConvergeError): string {
   return err.cellUrl || (err.plane ?? 'converge').trim().toLowerCase();
 }
@@ -29,13 +37,13 @@ export interface SessionState {
   errorsByKey: Record<string, ParsedConvergeError>;
   addOrUpdateCell: (cell: CellConfig, queryClient: QueryClient, activate?: boolean) => void;
   addOrUpdateCells: (cells: CellConfig[], queryClient: QueryClient, activateCellUrl?: string | null) => void;
-  removeCell: (apiBaseUrl: string, queryClient: QueryClient) => void;
+  removeCell: (apiBaseUrl: string, queryClient: QueryClient) => Promise<void>;
   switchCell: (apiBaseUrl: string, queryClient: QueryClient) => void;
   setPrincipalId: (principalId: string | null, expectedCellUrl?: string | null, expectedEpoch?: number) => void;
   signOut: (
     queryClient: QueryClient,
     clearTokens?: (cells: CellConfig[]) => Promise<unknown>,
-  ) => void;
+  ) => Promise<void>;
   setPrivacyVeilVisible: (visible: boolean) => void;
   setBiometricLocked: (locked: boolean) => void;
   markBackgrounded: (atMs: number) => void;
@@ -58,7 +66,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   biometricLocked: false,
   lastBackgroundedAt: null,
   lastError: null,
-  errorsByKey: {},
+  errorsByKey: emptyErrorMap(),
 
   addOrUpdateCell(cell, queryClient, activate = true) {
     const normRegion = cell.cellRegion.trim().toLowerCase();
@@ -87,7 +95,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         sessionEpoch: s.sessionEpoch + 1,
         cellsRevision: s.cellsRevision + 1,
         lastError: null,
-        errorsByKey: {},
+        errorsByKey: emptyErrorMap(),
       }));
     } else {
       queryClient.removeQueries({ queryKey: ['diverge'] });
@@ -148,7 +156,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         sessionEpoch: s.sessionEpoch + 1,
         cellsRevision: s.cellsRevision + 1,
         lastError: null,
-        errorsByKey: {},
+        errorsByKey: emptyErrorMap(),
       }));
     } else {
       queryClient.removeQueries({ queryKey: ['diverge'] });
@@ -156,8 +164,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
   },
 
-  removeCell(apiBaseUrl, queryClient) {
-    if (!get().pairedCells.some((c) => c.apiBaseUrl === apiBaseUrl)) {
+  async removeCell(apiBaseUrl, queryClient) {
+    const removedCell = get().pairedCells.find((c) => c.apiBaseUrl === apiBaseUrl);
+    if (!removedCell) {
       return;
     }
     const nextCells = get().pairedCells.filter((c) => c.apiBaseUrl !== apiBaseUrl);
@@ -172,11 +181,11 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         sessionEpoch: s.sessionEpoch + 1,
         cellsRevision: s.cellsRevision + 1,
         lastError: null,
-        errorsByKey: {},
+        errorsByKey: emptyErrorMap(),
       }));
     } else {
       set((s) => {
-        const nextErrors = { ...s.errorsByKey };
+        const nextErrors = cloneErrorMap(s.errorsByKey);
         delete nextErrors[apiBaseUrl];
         const nextLast =
           s.lastError?.cellUrl === apiBaseUrl ? nextLastError(nextErrors) : s.lastError;
@@ -187,6 +196,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
           lastError: nextLast,
         };
       });
+    }
+    if (typeof authAdapter?.signOut === 'function') {
+      await Promise.allSettled([authAdapter.signOut(removedCell)]);
     }
   },
 
@@ -206,7 +218,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       principalId: null,
       sessionEpoch: s.sessionEpoch + 1,
       lastError: null,
-      errorsByKey: {},
+      errorsByKey: emptyErrorMap(),
     }));
   },
 
@@ -227,7 +239,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     set({ principalId });
   },
 
-  signOut(queryClient, clearTokens) {
+  async signOut(queryClient, clearTokens) {
     const cellsToClear = [...get().pairedCells];
     void queryClient.cancelQueries();
     queryClient.clear();
@@ -236,13 +248,13 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       principalId: null,
       sessionEpoch: s.sessionEpoch + 1,
       lastError: null,
-      errorsByKey: {},
+      errorsByKey: emptyErrorMap(),
       biometricLocked: false,
     }));
     if (clearTokens) {
-      void Promise.resolve(clearTokens(cellsToClear)).catch(() => {});
+      await clearTokens(cellsToClear);
     } else if (cellsToClear.length > 0 && typeof authAdapter?.signOut === 'function') {
-      void Promise.allSettled(cellsToClear.map((c) => authAdapter.signOut(c)));
+      await Promise.allSettled(cellsToClear.map((c) => authAdapter.signOut(c)));
     }
   },
 
@@ -270,30 +282,44 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   setLastError(err) {
     if (!err) {
-      set({ lastError: null, errorsByKey: {} });
+      set((s) => {
+        if (!s.lastError) {
+          return s;
+        }
+        const key = errorKeyFor(s.lastError);
+        const nextErrors = cloneErrorMap(s.errorsByKey);
+        delete nextErrors[key];
+        return {
+          errorsByKey: nextErrors,
+          lastError: nextLastError(nextErrors),
+        };
+      });
       return;
     }
     const key = errorKeyFor(err);
-    set((s) => ({
-      lastError: err,
-      errorsByKey: {
-        ...s.errorsByKey,
-        [key]: err,
-      },
-    }));
+    set((s) => {
+      const nextErrors = cloneErrorMap(s.errorsByKey);
+      nextErrors[key] = err;
+      return {
+        lastError: err,
+        errorsByKey: nextErrors,
+      };
+    });
   },
 
   getErrorForKey(key) {
-    return get().errorsByKey[key] ?? null;
+    return Object.prototype.hasOwnProperty.call(get().errorsByKey, key)
+      ? get().errorsByKey[key]
+      : null;
   },
 
   clearErrorForKey(key) {
     set((s) => {
-      if (!(key in s.errorsByKey)) {
+      if (!Object.prototype.hasOwnProperty.call(s.errorsByKey, key)) {
         const lastKey = s.lastError ? errorKeyFor(s.lastError) : null;
-        return lastKey === key ? { lastError: null } : s;
+        return lastKey === key ? { lastError: nextLastError(s.errorsByKey) } : s;
       }
-      const nextErrors = { ...s.errorsByKey };
+      const nextErrors = cloneErrorMap(s.errorsByKey);
       delete nextErrors[key];
       const lastKey = s.lastError ? errorKeyFor(s.lastError) : null;
       return {

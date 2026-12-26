@@ -14,6 +14,15 @@
     "remote-verify-routes": "./bin/verify-routes.mjs",
     "remote-post-export-web": "./bin/post-export-web.mjs"
   },
+  "peerDependencies": {
+    "@divergedev/remote-core": "*",
+    "@divergedev/remote-plugin-converge": "*",
+    "@tanstack/react-query": "^5.0.0",
+    "expo-router": ">=57.0.0",
+    "react": ">=19.0.0",
+    "react-native": ">=0.86.0",
+    "react-native-safe-area-context": ">=5.0.0"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit"
   }

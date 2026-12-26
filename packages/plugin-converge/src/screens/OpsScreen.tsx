@@ -5,6 +5,7 @@ import {
   PluginSlots,
   SlideToConfirm,
   useTheme,
+  ZERO_PHI_TEXT_INPUT_PROPS,
 } from '@divergedev/remote-core';
 import {
   formatTimestamp,
@@ -199,6 +200,7 @@ export default function OpsScreen() {
         <Text style={[styles.sectionTitle, { color: theme.text }]}>Verify WORM Audit Chain</Text>
         <View style={styles.fieldRow}>
           <TextInput
+            {...ZERO_PHI_TEXT_INPUT_PROPS}
             value={auditDate}
             onChangeText={setAuditDate}
             placeholder="YYYY-MM-DD"
@@ -207,6 +209,7 @@ export default function OpsScreen() {
             style={[styles.inputInline, { borderColor: theme.border, color: theme.text }]}
           />
           <TextInput
+            {...ZERO_PHI_TEXT_INPUT_PROPS}
             value={auditMax}
             onChangeText={setAuditMax}
             keyboardType="numeric"
@@ -245,6 +248,7 @@ export default function OpsScreen() {
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <Text style={[styles.sectionTitle, { color: theme.text }]}>Explain Authorization</Text>
         <TextInput
+          {...ZERO_PHI_TEXT_INPUT_PROPS}
           value={expAction}
           onChangeText={setExpAction}
           placeholder="Action (e.g., flags:write)"
@@ -255,6 +259,7 @@ export default function OpsScreen() {
         />
         <View style={styles.fieldRow}>
           <TextInput
+            {...ZERO_PHI_TEXT_INPUT_PROPS}
             value={expResource}
             onChangeText={setExpResource}
             placeholder="Resource ID (optional)"
@@ -264,6 +269,7 @@ export default function OpsScreen() {
             style={[styles.inputInline, { borderColor: theme.border, color: theme.text }]}
           />
           <TextInput
+            {...ZERO_PHI_TEXT_INPUT_PROPS}
             value={expTeam}
             onChangeText={setExpTeam}
             placeholder="Team (optional)"
@@ -275,6 +281,7 @@ export default function OpsScreen() {
         </View>
         <View style={styles.fieldRow}>
           <TextInput
+            {...ZERO_PHI_TEXT_INPUT_PROPS}
             value={expTenant}
             onChangeText={setExpTenant}
             placeholder="Tenant ID (optional)"
@@ -284,6 +291,7 @@ export default function OpsScreen() {
             style={[styles.inputInline, { borderColor: theme.border, color: theme.text }]}
           />
           <TextInput
+            {...ZERO_PHI_TEXT_INPUT_PROPS}
             value={expRegion}
             onChangeText={setExpRegion}
             placeholder="Data Region (optional)"
@@ -294,6 +302,7 @@ export default function OpsScreen() {
           />
         </View>
         <TextInput
+          {...ZERO_PHI_TEXT_INPUT_PROPS}
           value={expRepo}
           onChangeText={setExpRepo}
           placeholder="Repository Path (optional)"

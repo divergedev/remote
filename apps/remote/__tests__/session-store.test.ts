@@ -240,9 +240,17 @@ describe('useSessionStore.setPrincipalId stale-session guard', () => {
     expect(useSessionStore.getState().getErrorForKey('https://module.example.com')).toBeNull();
     expect(useSessionStore.getState().getErrorForKey(CELL_A.apiBaseUrl)).toEqual(passkeyErr);
     expect(useSessionStore.getState().lastError).toEqual(passkeyErr);
+
+    // errorsByKey must be null-prototype and setLastError(null) must only clear lastError's own key.
+    expect(Object.getPrototypeOf(useSessionStore.getState().errorsByKey)).toBeNull();
+    useSessionStore.getState().setLastError(moduleErr);
+    useSessionStore.getState().setLastError(null);
+    expect(useSessionStore.getState().getErrorForKey('https://module.example.com')).toBeNull();
+    expect(useSessionStore.getState().getErrorForKey(CELL_A.apiBaseUrl)).toEqual(passkeyErr);
+    expect(useSessionStore.getState().lastError).toEqual(passkeyErr);
   });
 
-  it('cancels queries before clearing cache on switchCell, removeCell, and signOut, and clears tokens on signOut', () => {
+  it('cancels queries before clearing cache on switchCell, removeCell, and signOut, and awaits token clearing', async () => {
     const qc = new QueryClient();
     const order: string[] = [];
     jest.spyOn(qc, 'cancelQueries').mockImplementation(async () => {
@@ -259,13 +267,18 @@ describe('useSessionStore.setPrincipalId stale-session guard', () => {
     expect(order).toEqual(['cancel', 'clear']);
 
     order.length = 0;
-    const clearTokens = jest.fn(async () => {});
-    useSessionStore.getState().signOut(qc, clearTokens);
+    let tokensCleared = false;
+    const clearTokens = jest.fn(async () => {
+      await new Promise<void>((r) => setImmediate(r));
+      tokensCleared = true;
+    });
+    await useSessionStore.getState().signOut(qc, clearTokens);
     expect(order).toEqual(['cancel', 'clear']);
     expect(clearTokens).toHaveBeenCalledWith([CELL_A, CELL_B]);
+    expect(tokensCleared).toBe(true);
 
     order.length = 0;
-    useSessionStore.getState().removeCell(CELL_B.apiBaseUrl, qc);
+    await useSessionStore.getState().removeCell(CELL_B.apiBaseUrl, qc);
     expect(order).toEqual(['cancel', 'clear']);
   });
 });
