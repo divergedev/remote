@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { DEMO_CONVERGE_CELL, DEMO_MODULE_CELL } from '../demo/demo-fixtures';
 import { create } from 'zustand';
 import { authAdapter } from '../api/auth';
 import type { ParsedConvergeError } from '../api/errors';
@@ -77,6 +78,7 @@ export interface SessionState {
   cellsRevision: number;
   privacyVeilVisible: boolean;
   biometricLocked: boolean;
+  demoMode: boolean;
   lastBackgroundedAt: number | null;
   contextNotice: string | null;
   lastError: ParsedConvergeError | null;
@@ -94,6 +96,8 @@ export interface SessionState {
   ) => Promise<void>;
   setPrivacyVeilVisible: (visible: boolean) => void;
   setBiometricLocked: (locked: boolean) => void;
+  enterDemoMode: (queryClient: QueryClient) => void;
+  exitDemoMode: (queryClient: QueryClient) => void;
   markBackgrounded: (atMs: number) => void;
   markForegrounded: (atMs: number, requiresBiometrics: boolean) => void;
   setLastError: (err: ParsedConvergeError | null) => void;
@@ -117,6 +121,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   cellsRevision: 0,
   privacyVeilVisible: false,
   biometricLocked: false,
+  demoMode: false,
   lastBackgroundedAt: null,
   contextNotice: null,
   lastError: null,
@@ -313,6 +318,42 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   setBiometricLocked(locked) {
     set({ biometricLocked: locked });
+  },
+
+  enterDemoMode(queryClient) {
+    void queryClient.cancelQueries();
+    queryClient.clear();
+    useUIStore.getState().resetTransientState();
+    set((s) => ({
+      demoMode: true,
+      pairedCells: [DEMO_CONVERGE_CELL, DEMO_MODULE_CELL],
+      activeCellUrl: DEMO_CONVERGE_CELL.apiBaseUrl,
+      principalId: 'demo-reviewer',
+      sessionEpoch: s.sessionEpoch + 1,
+      cellsRevision: s.cellsRevision + 1,
+      lastError: null,
+      contextNotice: 'Entered offline Demo Mode (zero network calls).',
+      errorsByKey: emptyMap<ParsedConvergeError>(),
+      moduleAuthStatus: { [DEMO_MODULE_CELL.logicalKey!]: 'connected' },
+    }));
+  },
+
+  exitDemoMode(queryClient) {
+    void queryClient.cancelQueries();
+    queryClient.clear();
+    useUIStore.getState().resetTransientState();
+    set((s) => ({
+      demoMode: false,
+      pairedCells: [],
+      activeCellUrl: null,
+      principalId: null,
+      sessionEpoch: s.sessionEpoch + 1,
+      cellsRevision: s.cellsRevision + 1,
+      lastError: null,
+      contextNotice: 'Exited Demo Mode.',
+      errorsByKey: emptyMap<ParsedConvergeError>(),
+      moduleAuthStatus: emptyMap<ModuleAuthStatus>(),
+    }));
   },
 
   setContextNotice(msg) {

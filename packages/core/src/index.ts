@@ -25,3 +25,4 @@ export * from './utils/coordinates';
 export * from './utils/dlp-guard';
 export * from './utils/open-auth-url';
 export * from './utils/sha256';
+export * from './demo/demo-fixtures';

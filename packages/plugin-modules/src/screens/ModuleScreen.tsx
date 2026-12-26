@@ -561,7 +561,11 @@ export function ModuleScreen({ params }: PluginRouteProps) {
         ) : null}
 
         {error && !showSignIn ? (
-          <View style={[styles.noticeBox, { backgroundColor: theme.dangerBg, borderColor: theme.danger }]}>
+          <View
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            style={[styles.noticeBox, { backgroundColor: theme.dangerBg, borderColor: theme.danger }]}
+          >
             <Text style={[styles.noticeText, { color: theme.dangerText }]}>
               {sanitizeDisplayText(error)}
             </Text>

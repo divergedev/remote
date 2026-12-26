@@ -27,3 +27,4 @@ export { ModuleSlotHost, type ModuleSlotHostProps } from './components/ModuleSlo
 export { ModuleHubScreen } from './screens/ModuleHubScreen';
 export { ModuleScreen } from './screens/ModuleScreen';
 export { modulesPlugin } from './plugin';
+export { resetDemoModuleState } from './demo-module';

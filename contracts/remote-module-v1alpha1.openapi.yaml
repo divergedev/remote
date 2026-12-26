@@ -66,6 +66,8 @@ paths:
           $ref: '#/components/responses/ModuleError'
         '404':
           $ref: '#/components/responses/ModuleError'
+        '415':
+          $ref: '#/components/responses/ModuleError'
         '426':
           $ref: '#/components/responses/ModuleError'
         '500':
@@ -95,6 +97,8 @@ paths:
           $ref: '#/components/responses/ModuleError'
         '404':
           $ref: '#/components/responses/ModuleError'
+        '415':
+          $ref: '#/components/responses/ModuleError'
         '426':
           $ref: '#/components/responses/ModuleError'
         '500':
@@ -123,6 +127,8 @@ paths:
         '403':
           $ref: '#/components/responses/ModuleError'
         '409':
+          $ref: '#/components/responses/ModuleError'
+        '415':
           $ref: '#/components/responses/ModuleError'
         '422':
           $ref: '#/components/responses/ModuleError'
@@ -252,6 +258,7 @@ components:
           type: string
         params:
           type: object
+          maxProperties: 16
           additionalProperties:
             type: string
         client:
@@ -529,6 +536,7 @@ components:
           type: string
         value:
           type: string
+          maxLength: 128
         placeholder:
           type: string
     FilterBarBlock:

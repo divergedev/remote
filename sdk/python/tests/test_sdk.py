@@ -1,0 +1,245 @@
+# SPDX-License-Identifier: Apache-2.0
+from __future__ import annotations
+
+import base64
+import json
+import time
+
+import httpx
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
+
+from remote_module_sdk import (
+    ActionRequest,
+    ActionResponse,
+    Caller,
+    ModuleApp,
+    OIDCVerifier,
+    ValidationError,
+    action_payload_hash,
+    compute_displayed_confirm_hash,
+    sign_proxy_assertion,
+)
+
+GOLDEN_HASH = "ffb2bfebb3b5f79b2f800be1de5293e93c9dfa2185aea67f0233319ee64c249e"
+
+
+def test_golden_confirm_hash_and_bidi() -> None:
+    got = compute_displayed_confirm_hash(
+        "freeze_budget",
+        "Freeze task budget?",
+        "Halts further spend for run wf-1.",
+        {"b": "2", "a": "1"},
+    )
+    assert got == GOLDEN_HASH
+    bidi = compute_displayed_confirm_hash(
+        "freeze_budget",
+        "Freeze\u202e task budget?",
+        "Halts further spend for run wf-1.\u200f\u061c",
+        {"a": "1", "b": "2"},
+    )
+    assert bidi == GOLDEN_HASH
+
+
+def test_action_payload_hash_no_collision() -> None:
+    r1 = ActionRequest(
+        actionId="act",
+        params={"a": "1\x1f2"},
+        inputs={"b": "3"},
+        expectedViewEtag="e",
+        displayedConfirmHash="h",
+        idempotencyKey="k",
+    )
+    r2 = ActionRequest(
+        actionId="act",
+        params={"a": "1"},
+        inputs={"2": "", "b": "3"},
+        expectedViewEtag="e",
+        displayedConfirmHash="h",
+        idempotencyKey="k",
+    )
+    assert action_payload_hash(r1) != action_payload_hash(r2)
+
+
+class _FailingStore:
+    async def get(self, key: str):
+        raise RuntimeError("redis down")
+
+    async def set(self, key: str, entry, ttl_seconds: int) -> None:
+        return None
+
+
+def _signed_headers(secret: str, module_id: str, sub: str, amr: str = "hwk", age_sec: int = 60) -> dict[str, str]:
+    now = int(time.time())
+    ts = str(now)
+    at = str(now - age_sec)
+    sig = sign_proxy_assertion(secret, module_id, sub, f"{sub}@example.com", "", at, amr, "WEB_INTERACTIVE", ts)
+    return {
+        "Content-Type": "application/json",
+        "X-Remote-Module-Id": module_id,
+        "X-Remote-Module-Sub": sub,
+        "X-Remote-Module-Email": f"{sub}@example.com",
+        "X-Remote-Module-Auth-Time": at,
+        "X-Remote-Module-Amr": amr,
+        "X-Remote-Module-Channel": "WEB_INTERACTIVE",
+        "X-Remote-Module-Timestamp": ts,
+        "X-Remote-Module-Signature": sig,
+    }
+
+
+def test_module_app_full_lifecycle() -> None:
+    secret = "py-hmac-secret-123"
+    app = FastAPI()
+    sdk = ModuleApp(
+        app,
+        module_id="py-demo",
+        display_name="Py Demo",
+        cell_region="us",
+        hmac_key=secret,
+    )
+    calls = 0
+
+    @app.post("/v1alpha1/screen")
+    async def screen(caller: Caller = Depends(sdk.auth)) -> dict:
+        action = {
+            "id": "freeze",
+            "label": "Freeze",
+            "target": {
+                "type": "mutate",
+                "actionId": "freeze",
+                "confirmTitle": "Freeze?",
+                "confirmSummary": "Halts spend",
+                "params": {"id": "1"},
+            },
+        }
+        return {
+            "title": "Py Demo",
+            "viewEtag": sdk.mint_view_etag(caller=caller, state_digest="active:1", actions=[action]),
+            "blocks": [],
+        }
+
+    @app.post("/v1alpha1/action")
+    async def action(req: ActionRequest, caller: Caller = Depends(sdk.auth)):
+        nonlocal calls
+        sdk.require_step_up(caller, max_age_minutes=15, require_passkey=True)
+        sdk.verify_view_and_confirm(req, caller, state_digest="active:1")
+        if not req.reason.strip():
+            raise ValidationError({"reason": "Required."})
+
+        async def _exec() -> ActionResponse:
+            nonlocal calls
+            calls += 1
+            return ActionResponse(statusMessage="Frozen", tone="warn", refreshView=True)
+
+        return await sdk.run_idempotent(req, caller, _exec)
+
+    client = TestClient(app)
+
+    # 415 non-JSON
+    assert client.post("/v1alpha1/manifest", content="{}", headers={"Content-Type": "text/plain"}).status_code == 415
+    # 413 > 64 KiB
+    assert client.post("/v1alpha1/manifest", content=" " * (70 * 1024), headers={"Content-Type": "application/json"}).status_code == 413
+    # 401 unauthenticated
+    assert client.post("/v1alpha1/manifest", json={"client": {}}).status_code == 401
+
+    hdrs = _signed_headers(secret, "py-demo", "alice", amr="hwk")
+    m = client.post("/v1alpha1/manifest", json={"client": {}}, headers=hdrs)
+    assert m.status_code == 200 and m.json()["contractVersion"] == "remote.module.v1alpha1"
+    assert m.headers["cache-control"] == "no-store"
+
+    scr = client.post("/v1alpha1/screen", json={}, headers=hdrs)
+    etag = scr.json()["viewEtag"]
+    ch = compute_displayed_confirm_hash("freeze", "Freeze?", "Halts spend", {"id": "1"})
+
+    # 403 missing passkey (swk rejected)
+    r_swk = client.post(
+        "/v1alpha1/action",
+        json={"actionId": "freeze", "params": {"id": "1"}, "reason": "loop", "expectedViewEtag": etag, "displayedConfirmHash": ch, "idempotencyKey": "k1"},
+        headers=_signed_headers(secret, "py-demo", "alice", amr="swk"),
+    )
+    assert r_swk.status_code == 403 and r_swk.json()["code"] == "PASSKEY_REQUIRED"
+
+    # 409 confirm mismatch
+    r_bad_ch = client.post(
+        "/v1alpha1/action",
+        json={"actionId": "freeze", "params": {"id": "1"}, "reason": "loop", "expectedViewEtag": etag, "displayedConfirmHash": "0" * 64, "idempotencyKey": "k1"},
+        headers=hdrs,
+    )
+    assert r_bad_ch.status_code == 409 and r_bad_ch.json()["code"] == "CONFIRM_MISMATCH"
+
+    # 422 validation error does not consume idempotency key
+    r_422 = client.post(
+        "/v1alpha1/action",
+        json={"actionId": "freeze", "params": {"id": "1"}, "reason": "", "expectedViewEtag": etag, "displayedConfirmHash": ch, "idempotencyKey": "k1"},
+        headers=hdrs,
+    )
+    assert r_422.status_code == 422 and r_422.json()["fieldErrors"]["reason"] == "Required."
+
+    # 200 execute + replay + 409 conflict
+    payload = {"actionId": "freeze", "params": {"id": "1"}, "reason": "loop", "expectedViewEtag": etag, "displayedConfirmHash": ch, "idempotencyKey": "k1"}
+    r_ok = client.post("/v1alpha1/action", json=payload, headers=hdrs)
+    assert r_ok.status_code == 200 and calls == 1
+    r_rep = client.post("/v1alpha1/action", json=payload, headers=hdrs)
+    assert r_rep.status_code == 200 and calls == 1
+    r_conf = client.post("/v1alpha1/action", json={**payload, "reason": "other"}, headers=hdrs)
+    assert r_conf.status_code == 409 and r_conf.json()["code"] == "IDEMPOTENCY_KEY_CONFLICT"
+
+    # 503 when idempotency store get fails
+    app2 = FastAPI()
+    sdk2 = ModuleApp(app2, module_id="py-demo2", display_name="Py Demo 2", cell_region="us", hmac_key=secret, idempotency_store=_FailingStore())
+
+    @app2.post("/v1alpha1/action")
+    async def act2(req: ActionRequest, caller: Caller = Depends(sdk2.auth)):
+        return await sdk2.run_idempotent(req, caller, lambda: None)  # type: ignore[arg-type, return-value]
+
+    r_503 = TestClient(app2).post("/v1alpha1/action", json=payload, headers=_signed_headers(secret, "py-demo2", "alice"))
+    assert r_503.status_code == 503
+
+
+async def test_oidc_verifier_loopback_guard_and_rotation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REMOTE_ALLOW_LOOPBACK_OIDC", "1")
+    with pytest.raises(ValueError):
+        OIDCVerifier(issuer="http://evil.example.com", mobile_client_id="c1")
+    monkeypatch.delenv("REMOTE_ALLOW_LOOPBACK_OIDC", raising=False)
+    with pytest.raises(ValueError):
+        OIDCVerifier(issuer="http://127.0.0.1:9000", mobile_client_id="c1")
+
+    monkeypatch.setenv("REMOTE_ALLOW_LOOPBACK_OIDC", "1")
+    k1 = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    k2 = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+    def _pub_jwk(priv, kid: str) -> dict:
+        nums = priv.public_key().public_numbers()
+        n = nums.n.to_bytes((nums.n.bit_length() + 7) // 8, "big")
+        e = nums.e.to_bytes((nums.e.bit_length() + 7) // 8, "big")
+        return {
+            "kty": "RSA",
+            "kid": kid,
+            "use": "sig",
+            "alg": "RS256",
+            "n": base64.urlsafe_b64encode(n).rstrip(b"=").decode("ascii"),
+            "e": base64.urlsafe_b64encode(e).rstrip(b"=").decode("ascii"),
+        }
+
+    state = {"keys": [_pub_jwk(k1, "k1")]}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/.well-known/openid-configuration":
+            return httpx.Response(200, json={"issuer": "http://127.0.0.1:9123", "jwks_uri": "http://127.0.0.1:9123/jwks"})
+        return httpx.Response(200, json={"keys": state["keys"]})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    v = OIDCVerifier(issuer="http://127.0.0.1:9123", mobile_client_id="m1", min_refresh_gap_seconds=0.0, http_client=client)
+    now = int(time.time())
+    t1 = jwt.encode({"iss": "http://127.0.0.1:9123", "aud": "m1", "sub": "alice", "exp": now + 300, "auth_time": now - 10, "amr": ["hwk"]}, k1, algorithm="RS256", headers={"kid": "k1"})
+    c1 = await v.verify_token(t1)
+    assert c1.sub == "alice" and c1.auth_time is not None
+
+    state["keys"] = [_pub_jwk(k2, "k2")]
+    t2 = jwt.encode({"iss": "http://127.0.0.1:9123", "aud": "m1", "sub": "bob", "exp": now + 300, "acr": "phr"}, k2, algorithm="RS256", headers={"kid": "k2"})
+    c2 = await v.verify_token(t2)
+    assert c2.sub == "bob" and c2.auth_time is None and c2.acr == "phr"
+    await client.aclose()

@@ -51,6 +51,7 @@ export function buildExpoConfig(
     'io.divergedev.remote',
   );
   const associatedDomain = readEnv(env, [
+    'REMOTE_MODE_A_CALLBACK_HOST',
     'REMOTE_ASSOCIATED_DOMAIN',
     'CONVERGE_ASSOCIATED_DOMAIN',
   ]);

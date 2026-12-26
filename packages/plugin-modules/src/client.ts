@@ -2,12 +2,20 @@ import { Platform } from 'react-native';
 import {
   authAdapter,
   checkTextForSensitiveData,
+  DEMO_MODULE_URL,
   isValidWebApiPath,
   PLUGIN_SEGMENT_RE,
   sanitizeDisplayText,
+  useSessionStore,
   type CellConfig,
   type ModuleContextScope,
 } from '@divergedev/remote-core';
+import {
+  getDemoManifest,
+  getDemoScreen,
+  getDemoSlot,
+  invokeDemoAction,
+} from './demo-module';
 import {
   ALLOWED_SLOT_STATES,
   MAX_MODULE_RESPONSE_BYTES,
@@ -351,6 +359,9 @@ export async function fetchModuleManifest(
   cell: CellConfig,
   opts?: ModuleFetchOptions,
 ): Promise<ManifestResponse> {
+  if (useSessionStore.getState().demoMode && cell.apiBaseUrl === DEMO_MODULE_URL) {
+    return getDemoManifest();
+  }
   const manifest = await postModuleJson<ManifestResponse>(
     cell,
     'manifest',
@@ -380,6 +391,9 @@ export async function fetchModuleSlot(
   context: SlotContext,
   opts?: ModuleFetchOptions,
 ): Promise<ViewResponse> {
+  if (useSessionStore.getState().demoMode && cell.apiBaseUrl === DEMO_MODULE_URL) {
+    return getDemoSlot(context.runId);
+  }
   return postModuleJson<ViewResponse>(
     cell,
     'slot',
@@ -398,6 +412,9 @@ export async function fetchModuleScreen(
   params?: Record<string, string>,
   opts?: ModuleFetchOptions,
 ): Promise<ViewResponse> {
+  if (useSessionStore.getState().demoMode && cell.apiBaseUrl === DEMO_MODULE_URL) {
+    return getDemoScreen(screenId, params);
+  }
   if (!isValidModuleScreenId(screenId)) {
     throw new ModuleApiError(400, {
       code: 'INVALID_ARGUMENT',
@@ -426,7 +443,7 @@ const PROD_CELL_RE = /(?:^|[^a-z])prod(?:uction)?(?:[^a-z]|$)/i;
 
 function isProdCell(cell: CellConfig | null | undefined): boolean {
   if (!cell) return false;
-  return PROD_CELL_RE.test(`${cell.cellId ?? ''} ${cell.displayName} ${cell.apiBaseUrl}`);
+  return PROD_CELL_RE.test(`${cell.cellId ?? cell.id ?? ''} ${cell.displayName} ${cell.apiBaseUrl}`);
 }
 
 export function resolveOpenCoreCellSwitch(
@@ -473,6 +490,9 @@ export async function invokeModuleAction(
   req: Omit<ActionRequest, 'client'>,
   opts?: ModuleFetchOptions,
 ): Promise<ActionResponse> {
+  if (useSessionStore.getState().demoMode && cell.apiBaseUrl === DEMO_MODULE_URL) {
+    return invokeDemoAction(req);
+  }
   return postModuleJson<ActionResponse>(
     cell,
     'action',

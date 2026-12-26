@@ -105,6 +105,7 @@ export function PairScreen() {
   const addOrUpdateCells = useSessionStore((s) => s.addOrUpdateCells);
   const switchCell = useSessionStore((s) => s.switchCell);
   const removeCell = useSessionStore((s) => s.removeCell);
+  const enterDemoMode = useSessionStore((s) => s.enterDemoMode);
 
   const [input, setInput] = useState('');
   const [devToken, setDevToken] = useState('');
@@ -445,6 +446,24 @@ export function PairScreen() {
       >
         <Text style={[styles.primaryBtnText, { color: theme.primaryText }]}>
           {busy && !pendingTrust ? 'Discovering...' : 'Discover & Connect'}
+        </Text>
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Try Offline Demo"
+        disabled={busy}
+        onPress={() => {
+          enterDemoMode(qc);
+          router.replace('/p/ext/demo-spend/overview' as never);
+        }}
+        style={[
+          styles.secondaryBtn,
+          { borderColor: theme.border, paddingVertical: 10, alignItems: 'center' },
+        ]}
+      >
+        <Text style={{ color: theme.text, fontSize: 13, fontWeight: '700' }}>
+          Try Offline Demo
         </Text>
       </Pressable>
 

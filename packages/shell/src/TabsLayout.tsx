@@ -107,6 +107,8 @@ export function TabsLayout() {
   const activeCellUrl = useSessionStore((s) => s.activeCellUrl);
   const activeCell = useSessionStore((s) => s.getActiveCell());
   const switchCell = useSessionStore((s) => s.switchCell);
+  const demoMode = useSessionStore((s) => s.demoMode);
+  const exitDemoMode = useSessionStore((s) => s.exitDemoMode);
   const modulesForActiveCell = useMemo(
     () => useSessionStore.getState().getModulesForActiveCell(),
     [pairedCells, activeCellUrl],
@@ -195,6 +197,19 @@ export function TabsLayout() {
             activeCell={activeCell}
             onPressPair={() => router.push('/pair')}
           />
+          {demoMode ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Exit Demo Mode"
+              onPress={() => {
+                exitDemoMode(queryClient);
+                router.replace('/pair' as never);
+              }}
+              style={[styles.connectBtn, { borderColor: theme.warn, backgroundColor: theme.warnBg }]}
+            >
+              <Text style={[styles.connectBtnText, { color: theme.warnText }]}>DEMO · Exit</Text>
+            </Pressable>
+          ) : null}
         </View>
         {isWide ? (
           <View style={styles.headerRight}>

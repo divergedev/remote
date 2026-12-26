@@ -10,3 +10,7 @@ apps/*/google-services.json
 .DS_Store
 *.tsbuildinfo
 *.log
+.venv/
+.pytest_cache/
+__pycache__/
+*.pyc
