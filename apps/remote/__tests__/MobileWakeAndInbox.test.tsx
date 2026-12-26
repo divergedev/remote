@@ -300,6 +300,34 @@ describe('Mobile Wake Preview', () => {
       });
     });
   });
+
+  it('does not correlate unlabeled environments by name prefix in DivergeRunLinkSlot', async () => {
+    (useDivergeEnvironments as jest.Mock).mockReturnValue({
+      data: {
+        environments: [
+          {
+            name: 'env-run-77-2',
+            namespace: 'previews',
+            labels: {},
+            annotations: {},
+            status: {
+              phase: 'Running',
+              url: 'https://env-run-77-2.preview.example.com',
+              hibernatedAt: makeTs(Date.now() - 120_000),
+            },
+          },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+    });
+
+    await renderWithPlugins(
+      <DivergeRunLinkSlot context={{ runId: 'factory-run-run-77' }} />,
+    );
+
+    expect(screen.queryByLabelText('Wake preview for env-run-77-2')).toBeNull();
+  });
 });
 
 describe('Sub-30s Mobile Inbox Triage', () => {
