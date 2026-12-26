@@ -62,6 +62,8 @@ jest.mock('@divergedev/remote-plugin-converge/api/queries', () => {
     }),
     useConnectedOAuth: () => ({ data: { accounts: [], availableConnectors: [], dataRegion: 'us' }, refetch: jest.fn() }),
     useControlFlags: () => ({ data: { paused: false, autoMergePaused: false } }),
+    useCompliancePosture: () => ({ data: undefined, isLoading: false, isError: false, error: null, refetch: jest.fn() }),
+    useExportComplianceProof: noopMutation,
     useExplainAuthz: noopMutation,
     useFactorySummary: () => ({ data: null }),
     useResetCanaryCircuit: noopMutation,

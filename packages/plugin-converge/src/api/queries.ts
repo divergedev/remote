@@ -1164,3 +1164,30 @@ export function useMissionStream(missionId: string, initialAfterSeq = 0n) {
 
   return { liveMessages, liveSummary, connected, reconnect, clearLiveSummary };
 }
+
+export function useCompliancePosture() {
+  const client = useConvergeClient();
+  const prefix = useCellQueryKeyPrefix();
+  return useQuery({
+    queryKey: ['converge', 'compliancePosture', ...prefix],
+    enabled: Boolean(client),
+    retry: false,
+    queryFn: async () => await client!.getCompliancePosture({}),
+  });
+}
+
+export function useExportComplianceProof() {
+  const client = useConvergeClient();
+  return useMutation({
+    mutationFn: async (params: { startDate?: string; endDate?: string; maxRecordsPerDay?: number }) => {
+      if (!client) {
+        throw new Error('No active Converge cell.');
+      }
+      return await client.exportComplianceProof({
+        startDate: params.startDate ?? '',
+        endDate: params.endDate ?? '',
+        maxRecordsPerDay: params.maxRecordsPerDay ?? 1000,
+      });
+    },
+  });
+}
