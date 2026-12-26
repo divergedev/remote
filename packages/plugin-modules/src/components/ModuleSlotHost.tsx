@@ -385,6 +385,8 @@ export function ModuleSlotHost({ slot, context }: ModuleSlotHostProps) {
     <View style={styles.stack}>
       {statusNotice ? (
         <View
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
           style={[
             styles.compactRow,
             {

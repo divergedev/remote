@@ -639,6 +639,65 @@ describe('Stage 1.2 P1 disclosures, step-up CTA, refresh error handling & cross-
     expect(
       resolveOpenCoreCellSwitch(mod, 'us-dev', [devCell, prodCell, otherCell], devCell.apiBaseUrl),
     ).toEqual({ status: 'same', targetCell: devCell });
+
+    // Unbound module enforces orgId unconditionally and cellRegion fallback.
+    const unboundMod = makeCell({
+      moduleId: 'spend-unbound',
+      plane: 'module',
+      apiBaseUrl: 'https://spend-unbound.example.com',
+      cellRegion: 'us',
+      orgId: 'acme',
+    });
+    const otherOrgCell = makeCell({
+      id: 'us-other-org',
+      cellId: 'us-other-org',
+      orgId: 'other-org',
+      cellRegion: 'us',
+      displayName: 'Other Org US',
+      apiBaseUrl: 'https://other-org.example.com',
+    });
+    const euCell = makeCell({
+      id: 'eu-stage',
+      cellId: 'eu-stage',
+      orgId: 'acme',
+      cellRegion: 'eu',
+      displayName: 'EU Stage',
+      apiBaseUrl: 'https://eu-stage.example.com',
+    });
+    const usProdUnderscore = makeCell({
+      id: 'us_prod',
+      cellId: 'us_prod',
+      orgId: 'acme',
+      cellRegion: 'us',
+      displayName: 'US Main',
+      apiBaseUrl: 'https://main.example.com',
+    });
+    const prodDigit = makeCell({
+      id: 'prod01',
+      cellId: 'prod01',
+      orgId: 'acme',
+      cellRegion: 'us',
+      displayName: 'Cluster 01',
+      apiBaseUrl: 'https://cluster01.example.com',
+    });
+    expect(
+      resolveOpenCoreCellSwitch(unboundMod, 'us-other-org', [devCell, otherOrgCell], devCell.apiBaseUrl),
+    ).toEqual({
+      status: 'blocked',
+      reason: 'Module is not authorized to switch to this cell.',
+    });
+    expect(
+      resolveOpenCoreCellSwitch(unboundMod, 'eu-stage', [devCell, euCell], devCell.apiBaseUrl),
+    ).toEqual({
+      status: 'blocked',
+      reason: 'Module is not authorized to switch to this cell.',
+    });
+    expect(
+      resolveOpenCoreCellSwitch(unboundMod, 'us_prod', [devCell, usProdUnderscore], devCell.apiBaseUrl),
+    ).toEqual({ status: 'confirm_prod', targetCell: usProdUnderscore });
+    expect(
+      resolveOpenCoreCellSwitch(unboundMod, 'prod01', [devCell, prodDigit], devCell.apiBaseUrl),
+    ).toEqual({ status: 'confirm_prod', targetCell: prodDigit });
   });
 
   it('ModuleScreen displays manifest-supplied sunsetAt/migrationMessage when absent on CellConfig', async () => {
@@ -768,6 +827,74 @@ describe('Stage 1.2 P1 disclosures, step-up CTA, refresh error handling & cross-
     } finally {
       stepUpSpy.mockRestore();
       tokenSpy.mockRestore();
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('ModuleScreen displays blocked step-up error alongside Verify & Retry CTA on web', async () => {
+    const qc = new QueryClient();
+    const cell = makeCell();
+    cell.logicalKey = logicalKeyFor(cell);
+    const mod = makeCell({
+      moduleId: 'spend-prod',
+      plane: 'module',
+      apiBaseUrl: 'https://spend.example.com',
+      webApiPath: '/ext/spend',
+      boundCellIds: ['us-prod'],
+      displayName: 'Task Spend',
+    });
+    mod.logicalKey = logicalKeyFor(mod);
+    useSessionStore.getState().addOrUpdateCells([cell, mod], qc, cell.apiBaseUrl);
+
+    const origFetch = globalThis.fetch;
+    const origPlatform = Platform.OS;
+    const origStepUpWeb = authAdapter.stepUpWeb;
+    Object.defineProperty(Platform, 'OS', { value: 'web', configurable: true });
+    authAdapter.stepUpWeb = jest.fn(async () => 'blocked' as const);
+    globalThis.fetch = jest.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/manifest')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json; charset=utf-8' },
+          text: async () =>
+            JSON.stringify({
+              contractVersion: 'remote.module.v1alpha1',
+              moduleId: 'spend-prod',
+              displayName: 'Task Spend',
+              cellRegion: 'us',
+              ownerTeam: 'finops',
+            }),
+        };
+      }
+      return {
+        ok: false,
+        status: 403,
+        headers: { get: () => 'application/json; charset=utf-8' },
+        text: async () => JSON.stringify({ code: 'PASSKEY_REQUIRED', message: 'Passkey needed' }),
+      };
+    }) as unknown as typeof fetch;
+
+    try {
+      const { getByLabelText, getByText } = await render(
+        wrapQC(
+          <ModuleScreen
+            pluginId="ext"
+            path="spend-prod/overview"
+            params={{ moduleId: 'spend-prod', screenId: 'overview' }}
+          />,
+          qc,
+        ),
+      );
+      await waitFor(() => expect(getByText('Verify & Retry')).toBeTruthy());
+      await fireEvent.press(getByLabelText('Verify identity for Task Spend'));
+      await waitFor(() =>
+        expect(getByText('Step-up authentication was blocked or timed out.')).toBeTruthy(),
+      );
+      expect(getByText('Verify & Retry')).toBeTruthy();
+    } finally {
+      Object.defineProperty(Platform, 'OS', { value: origPlatform, configurable: true });
+      authAdapter.stepUpWeb = origStepUpWeb;
       globalThis.fetch = origFetch;
     }
   });

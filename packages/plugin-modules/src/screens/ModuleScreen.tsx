@@ -141,6 +141,7 @@ export function ModuleScreen({ params }: PluginRouteProps) {
           (err.code === 'FRESH_AUTH_REQUIRED' || err.code === 'PASSKEY_REQUIRED')
         ) {
           setStepUpRequired(err.code === 'PASSKEY_REQUIRED' ? 'passkey' : 'fresh');
+          return null;
         }
         const suffix =
           err.status === 426 && err.minRemoteVersion
@@ -166,8 +167,8 @@ export function ModuleScreen({ params }: PluginRouteProps) {
   }, [loadScreen]);
 
   useEffect(() => {
+    setManifest(null);
     if (!activeModule) {
-      setManifest(null);
       return;
     }
     const controller = new AbortController();
@@ -559,7 +560,7 @@ export function ModuleScreen({ params }: PluginRouteProps) {
           </View>
         ) : null}
 
-        {error && !showSignIn && !stepUpRequired ? (
+        {error && !showSignIn ? (
           <View style={[styles.noticeBox, { backgroundColor: theme.dangerBg, borderColor: theme.danger }]}>
             <Text style={[styles.noticeText, { color: theme.dangerText }]}>
               {sanitizeDisplayText(error)}

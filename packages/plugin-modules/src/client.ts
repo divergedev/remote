@@ -422,7 +422,7 @@ export type OpenCoreCellSwitchResult =
   | { status: 'confirm_prod'; targetCell: CellConfig }
   | { status: 'blocked'; reason: string };
 
-const PROD_CELL_RE = /\bprod(?:uction)?\b/i;
+const PROD_CELL_RE = /(?:^|[^a-z])prod(?:uction)?(?:[^a-z]|$)/i;
 
 function isProdCell(cell: CellConfig | null | undefined): boolean {
   if (!cell) return false;
@@ -444,11 +444,16 @@ export function resolveOpenCoreCellSwitch(
   if (!targetCell) {
     return { status: 'blocked', reason: 'Target cell is not paired.' };
   }
-  if (
-    Array.isArray(mod.boundCellIds) &&
-    mod.boundCellIds.length > 0 &&
-    !mod.boundCellIds.some((id) => id.trim().toLowerCase() === wanted)
-  ) {
+  const modOrg = (mod.orgId ?? 'default').trim().toLowerCase() || 'default';
+  const targetOrg = (targetCell.orgId ?? 'default').trim().toLowerCase() || 'default';
+  if (modOrg !== targetOrg) {
+    return { status: 'blocked', reason: 'Module is not authorized to switch to this cell.' };
+  }
+  if (Array.isArray(mod.boundCellIds) && mod.boundCellIds.length > 0) {
+    if (!mod.boundCellIds.some((id) => id.trim().toLowerCase() === wanted)) {
+      return { status: 'blocked', reason: 'Module is not authorized to switch to this cell.' };
+    }
+  } else if (mod.cellRegion.trim().toLowerCase() !== targetCell.cellRegion.trim().toLowerCase()) {
     return { status: 'blocked', reason: 'Module is not authorized to switch to this cell.' };
   }
   if (targetCell.apiBaseUrl === activeCellUrl) {
