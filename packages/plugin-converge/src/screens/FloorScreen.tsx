@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { formatTimestamp, useFactorySummary, useRuns } from '../api/queries';
+import { EconomicsSummaryCard } from '../components/EconomicsSummaryCard';
 import { useTheme } from '@divergedev/remote-core';
 
 type FloorFilter = 'all' | 'running' | 'paused' | 'failed';
@@ -73,6 +74,8 @@ export default function FloorScreen() {
           </View>
         ))}
       </View>
+
+      <EconomicsSummaryCard />
 
       <Text style={[styles.sectionTitle, { color: theme.text }]}>Recent Runs</Text>
       <View
