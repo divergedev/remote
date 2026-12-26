@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 
 import httpx
 import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 from .confirm import strip_bidi_and_control
 from .types import Caller, MAX_BODY_BYTES
@@ -215,6 +216,7 @@ class OIDCVerifier:
                 "GET",
                 url,
                 headers={"Accept": "application/json", "Accept-Encoding": "identity"},
+                follow_redirects=False,
             ) as resp:
                 resp.raise_for_status()
                 if resp.headers.get("content-encoding", "").strip():
@@ -253,13 +255,16 @@ class OIDCVerifier:
             doc = await self._fetch_bounded_json(self._jwks_url)
             parsed: dict[str, jwt.PyJWK] = {}
             for item in doc.get("keys", []):
-                kid = item.get("kid")
+                kid = str(item.get("kid") or "").strip()
                 if not kid:
                     continue
                 if item.get("use") and item.get("use") != "sig":
                     continue
                 try:
-                    parsed[str(kid)] = jwt.PyJWK.from_dict(item)
+                    jwk_obj = jwt.PyJWK.from_dict(item)
+                    if isinstance(jwk_obj.key, rsa.RSAPublicKey) and jwk_obj.key.key_size < 2048:
+                        continue
+                    parsed[kid] = jwk_obj
                 except Exception:
                     continue
             if not parsed:

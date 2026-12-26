@@ -142,6 +142,11 @@ export function validateBlocks(blocks, { isSlot = false } = {}) {
         ) {
           return 'table.rows items must have string id and object cells';
         }
+        for (const v of Object.values(row.cells)) {
+          if (typeof v !== 'string') {
+            return 'table.rows[].cells values must be strings';
+          }
+        }
       }
     }
   }
@@ -250,6 +255,8 @@ export async function validateModule({
         detached: process.platform !== 'win32',
         stdio: ['ignore', 'pipe', 'pipe'],
       });
+      child.stdout?.resume();
+      child.stderr?.resume();
       await waitForHealth(baseUrl);
     }
 

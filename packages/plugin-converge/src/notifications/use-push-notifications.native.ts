@@ -200,6 +200,7 @@ export function usePushNotifications(): void {
   const pairedCells = useSessionStore((s) => s.pairedCells);
   const activeCellUrl = useSessionStore((s) => s.activeCellUrl);
   const principalId = useSessionStore((s) => s.principalId);
+  const demoMode = useSessionStore((s) => s.demoMode);
   const activeCell = useSessionStore((s) => s.getActiveCell());
   const handledColdStartRef = useRef(false);
 
@@ -246,7 +247,10 @@ export function usePushNotifications(): void {
   }, [queryClient, router]);
 
   useEffect(() => {
-    if (!activeCell || !activeCellUrl || !principalId) {
+    if (demoMode || !activeCell || !activeCellUrl || !principalId) {
+      return;
+    }
+    if (activeCell.apiBaseUrl.endsWith('.invalid')) {
       return;
     }
     if ((activeCell.plane ?? 'converge').trim().toLowerCase() !== 'converge') {
@@ -311,5 +315,5 @@ export function usePushNotifications(): void {
       cancelled = true;
       tokenSub.remove();
     };
-  }, [activeCell, activeCellUrl, principalId]);
+  }, [activeCell, activeCellUrl, demoMode, principalId]);
 }

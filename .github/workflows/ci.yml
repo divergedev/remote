@@ -90,9 +90,9 @@ jobs:
         run: cd sdk/python && uv sync --dev && uv run pytest -v
       - name: Verify OpenAPI Python Pydantic v2 codegen round-trip
         run: |
-          uvx datamodel-code-generator \
+          uvx --from 'datamodel-code-generator>=0.26,<1.0' datamodel-code-generator \
             --input contracts/remote-module-v1alpha1.openapi.yaml \
             --input-file-type openapi \
             --output-model-type pydantic_v2.BaseModel \
             --output /tmp/openapi_models.py
-          cd sdk/python && uv run python -c "import importlib.util; s=importlib.util.spec_from_file_location('m','/tmp/openapi_models.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print('OpenAPI Pydantic v2 models OK')"
+          cd sdk/python && uv run python -c "import importlib.util, sys; s=importlib.util.spec_from_file_location('openapi_models','/tmp/openapi_models.py'); m=importlib.util.module_from_spec(s); sys.modules[s.name]=m; s.loader.exec_module(m); print('OpenAPI Pydantic v2 models OK')"

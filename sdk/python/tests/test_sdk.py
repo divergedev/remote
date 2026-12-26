@@ -279,6 +279,30 @@ async def test_oidc_verifier_loopback_guard_and_rotation(monkeypatch: pytest.Mon
         await v_big._refresh_jwks(force=True)
     await client_big.aclose()
 
+    # 1024-bit RSA JWK must be rejected (fail closed < 2048 bits).
+    k_weak = rsa.generate_private_key(public_exponent=65537, key_size=1024)
+
+    def weak_jwks_handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/.well-known/openid-configuration":
+            return httpx.Response(200, json={"issuer": "http://127.0.0.1:9126", "jwks_uri": "http://127.0.0.1:9126/jwks"})
+        return httpx.Response(200, json={"keys": [_pub_jwk(k_weak, "weak-1")]})
+
+    client_weak = httpx.AsyncClient(transport=httpx.MockTransport(weak_jwks_handler))
+    v_weak = OIDCVerifier(issuer="http://127.0.0.1:9126", mobile_client_id="m1", min_refresh_gap_seconds=0.0, http_client=client_weak)
+    with pytest.raises(Exception):
+        await v_weak._refresh_jwks(force=True)
+    await client_weak.aclose()
+
+    # Custom client with follow_redirects=True must still reject 302 redirects on discovery/JWKS.
+    def redir_handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"Location": "http://127.0.0.1:9127/other"})
+
+    client_redir = httpx.AsyncClient(transport=httpx.MockTransport(redir_handler), follow_redirects=True)
+    v_redir = OIDCVerifier(issuer="http://127.0.0.1:9127", mobile_client_id="m1", min_refresh_gap_seconds=0.0, http_client=client_redir)
+    with pytest.raises(Exception):
+        await v_redir._refresh_jwks(force=True)
+    await client_redir.aclose()
+
 
 def test_stage21_schema_parity_and_validation() -> None:
     assert DEFAULT_VIEW_ETAG_TTL == timedelta(minutes=15)
@@ -334,10 +358,6 @@ def test_stage21_schema_parity_and_validation() -> None:
     assert r_bad.status_code == 400 and r_bad.json()["code"] == "INVALID_ARGUMENT"
 
     # Chunked >64 KiB payload without Content-Length returns 413.
-    async def _gen():
-        for _ in range(10):
-            yield b"a" * 8192
-
     def _sync_gen():
         for _ in range(10):
             yield b"a" * 8192

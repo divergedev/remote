@@ -569,7 +569,11 @@ export function PairScreen() {
       ) : null}
 
       <Text style={[styles.sectionTitle, { color: theme.text }]}>Paired Cells</Text>
-      {pairedCells.length === 0 ? (
+      {demoMode ? (
+        <Text style={[styles.hint, { color: theme.textMuted }]}>
+          Offline Demo Mode is active. Exit Demo Mode to manage or switch your paired cells.
+        </Text>
+      ) : pairedCells.length === 0 ? (
         <Text style={[styles.hint, { color: theme.textMuted }]}>
           {Platform.OS === 'web'
             ? 'Using same-origin web session cookie by default.'

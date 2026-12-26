@@ -136,19 +136,25 @@ function parseSpdx(expr) {
   return ast;
 }
 
-function evalRequiresPredicate(ast, predicate) {
-  if (!ast) return true; // Fail closed on empty / malformed SPDX expression.
+function evalRequiresPredicate(ast, predicate, failClosedOnUnknown = true) {
+  if (!ast) return failClosedOnUnknown; // Fail closed on empty / malformed SPDX expression when checking strong copyleft.
   if (ast.op === 'ID') {
-    if (/^UNKNOWN$/i.test(ast.id)) return true;
+    if (/^UNKNOWN$/i.test(ast.id)) return failClosedOnUnknown;
     return predicate(ast.id);
   }
   if (ast.op === 'OR') {
-    return evalRequiresPredicate(ast.left, predicate) && evalRequiresPredicate(ast.right, predicate);
+    return (
+      evalRequiresPredicate(ast.left, predicate, failClosedOnUnknown) &&
+      evalRequiresPredicate(ast.right, predicate, failClosedOnUnknown)
+    );
   }
   if (ast.op === 'AND') {
-    return evalRequiresPredicate(ast.left, predicate) || evalRequiresPredicate(ast.right, predicate);
+    return (
+      evalRequiresPredicate(ast.left, predicate, failClosedOnUnknown) ||
+      evalRequiresPredicate(ast.right, predicate, failClosedOnUnknown)
+    );
   }
-  return true;
+  return failClosedOnUnknown;
 }
 
 /**
@@ -157,7 +163,7 @@ function evalRequiresPredicate(ast, predicate) {
  */
 export function requiresStrongCopyleft(expr) {
   const ast = parseSpdx(expr);
-  return evalRequiresPredicate(ast, (id) => STRONG_COPYLEFT_RE.test(id));
+  return evalRequiresPredicate(ast, (id) => STRONG_COPYLEFT_RE.test(id), true);
 }
 
 /**
@@ -166,7 +172,7 @@ export function requiresStrongCopyleft(expr) {
 export function isWeakCopyleft(expr) {
   const ast = parseSpdx(expr);
   if (!ast) return false;
-  return evalRequiresPredicate(ast, (id) => WEAK_COPYLEFT_RE.test(id));
+  return evalRequiresPredicate(ast, (id) => WEAK_COPYLEFT_RE.test(id), false);
 }
 
 function parseArgs(argv) {

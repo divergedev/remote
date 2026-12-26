@@ -24,4 +24,5 @@ test('requiresStrongCopyleft handles nested SPDX precedence and fails closed', (
   assert.equal(requiresStrongCopyleft('MPL-2.0'), false);
   assert.equal(isWeakCopyleft('MPL-2.0'), true);
   assert.equal(isWeakCopyleft('MIT'), false);
+  assert.equal(isWeakCopyleft('UNKNOWN'), false);
 });

@@ -397,7 +397,11 @@ func (v *OIDCVerifier) refreshJWKS(ctx context.Context, force bool) error {
 			if eInt < 3 || eInt%2 == 0 {
 				continue
 			}
-			parsed[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(nBytes), E: eInt}
+			n := new(big.Int).SetBytes(nBytes)
+			if n.BitLen() < 2048 {
+				continue
+			}
+			parsed[k.Kid] = &rsa.PublicKey{N: n, E: eInt}
 		case "EC":
 			if k.Crv != "P-256" {
 				continue

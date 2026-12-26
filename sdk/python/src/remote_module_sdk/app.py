@@ -85,19 +85,27 @@ class _V1Alpha1GuardMiddleware:
             await resp(scope, receive, send)
 
         if path.startswith("/v1alpha1/") and method == "POST":
-            hdrs = {k.lower(): v.decode("latin-1").strip() for k, v in scope.get("headers", [])}
+            raw_headers = scope.get("headers", [])
+            hdrs = {k.lower(): v.decode("latin-1").strip() for k, v in raw_headers}
             ct = hdrs.get(b"content-type", "")
             if not JSON_CT_RE.match(ct):
                 await _send_json_err(415, "INVALID_ARGUMENT", "Content-Type must be application/json.")
                 return
-            cl_raw = hdrs.get(b"content-length", "")
-            if cl_raw:
+            cl_values = [v.decode("latin-1").strip() for k, v in raw_headers if k.lower() == b"content-length"]
+            if cl_values:
+                if len(set(cl_values)) > 1:
+                    await _send_json_err(400, "INVALID_ARGUMENT", "Conflicting Content-Length headers.")
+                    return
                 try:
-                    if int(cl_raw) > MAX_BODY_BYTES:
-                        await _send_json_err(413, "INVALID_ARGUMENT", "Request body exceeds 64 KiB limit.")
-                        return
+                    cl_int = int(cl_values[0])
                 except ValueError:
                     await _send_json_err(400, "INVALID_ARGUMENT", "Invalid Content-Length header.")
+                    return
+                if cl_int < 0:
+                    await _send_json_err(400, "INVALID_ARGUMENT", "Invalid negative Content-Length header.")
+                    return
+                if cl_int > MAX_BODY_BYTES:
+                    await _send_json_err(413, "INVALID_ARGUMENT", "Request body exceeds 64 KiB limit.")
                     return
             buf = bytearray()
             more = True

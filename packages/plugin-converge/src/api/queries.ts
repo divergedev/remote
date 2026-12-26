@@ -85,7 +85,7 @@ export function useConvergeClient(): Client<typeof ConvergeService> | null {
       },
     });
     return createClient(ConvergeService, transport);
-  }, [cell, setLastError]);
+  }, [cell, demoMode, setLastError]);
 }
 
 function useCellQueryKeyPrefix(): [string, number] {
