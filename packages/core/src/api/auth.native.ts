@@ -154,22 +154,33 @@ export const authAdapter: AuthAdapter = {
     if (!tokenToRevoke || !cell.issuer) {
       return;
     }
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const discovery = await discoverEndpoints(cell.issuer);
-      if (discovery?.revocationEndpoint && typeof AuthSession.revokeAsync === 'function') {
-        await AuthSession.revokeAsync(
-          {
-            clientId: cell.mobileClientId,
-            token: tokenToRevoke,
-            tokenTypeHint: stored?.refreshToken
-              ? AuthSession.TokenTypeHint?.RefreshToken
-              : AuthSession.TokenTypeHint?.AccessToken,
-          },
-          discovery,
-        );
-      }
+      const revokeTask = (async () => {
+        const discovery = await discoverEndpoints(cell.issuer);
+        if (discovery?.revocationEndpoint && typeof AuthSession.revokeAsync === 'function') {
+          await AuthSession.revokeAsync(
+            {
+              clientId: cell.mobileClientId,
+              token: tokenToRevoke,
+              tokenTypeHint: stored?.refreshToken
+                ? AuthSession.TokenTypeHint?.RefreshToken
+                : AuthSession.TokenTypeHint?.AccessToken,
+            },
+            discovery,
+          );
+        }
+      })();
+      const timeout = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, 5_000);
+      });
+      await Promise.race([revokeTask, timeout]);
     } catch {
       // Best-effort RFC 7009 revocation; local Keychain wipe already completed.
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
     }
   },
   async getValidAccessToken(cell, forceRefresh = false) {

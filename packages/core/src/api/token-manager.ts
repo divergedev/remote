@@ -85,6 +85,16 @@ export class TokenManager {
     }
 
     if (!forceRefresh && stored.expiresAtMs - this.now() > EXPIRY_LEEWAY_MS) {
+      if ((this.generation.get(cellKey) ?? 0) !== genAtStart) {
+        const latest = await this.store.get(cellKey);
+        if (!latest) {
+          throw new SessionExpiredError(cellKey, 'SESSION_EXPIRED: Session was cleared.');
+        }
+        if (latest.expiresAtMs - this.now() > EXPIRY_LEEWAY_MS) {
+          return latest.accessToken;
+        }
+        throw new SessionExpiredError(cellKey, 'SESSION_EXPIRED: Session changed before refresh.');
+      }
       return stored.accessToken;
     }
 
@@ -125,9 +135,10 @@ export class TokenManager {
           await this.expire(cellKey);
         } else {
           const newer = await this.store.get(cellKey);
-          if (newer) {
+          if (newer && newer.expiresAtMs - this.now() > EXPIRY_LEEWAY_MS) {
             return newer;
           }
+          throw new SessionExpiredError(cellKey, 'SESSION_EXPIRED: Session changed during refresh.');
         }
         if (err instanceof SessionExpiredError) {
           throw err;

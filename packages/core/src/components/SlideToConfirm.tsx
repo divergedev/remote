@@ -56,6 +56,8 @@ export function SlideToConfirm({
   const armTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const armedAtRef = useRef<number>(0);
   const confirmInFlightRef = useRef(false);
+  const onConfirmRef = useRef(onConfirm);
+  onConfirmRef.current = onConfirm;
   const maxSlide = Math.max(trackWidth - THUMB_SIZE - 8, 1);
 
   const reasonMissing = requireReason && reason.trim().length === 0;
@@ -85,7 +87,7 @@ export function SlideToConfirm({
 
   useEffect(() => {
     resetWebArm();
-  }, [label, confirmLabel, onConfirm]);
+  }, [label, confirmLabel]);
 
   useEffect(() => {
     if (
@@ -116,9 +118,15 @@ export function SlideToConfirm({
     void triggerHaptic();
     const submitted = reason.trim();
     setOffsetX(0);
-    void Promise.resolve(onConfirm(submitted)).finally(() => {
-      confirmInFlightRef.current = false;
-    });
+    void (async () => {
+      try {
+        await onConfirmRef.current(submitted);
+      } catch {
+        // Error surfacing is handled by the caller; always release confirmInFlightRef.
+      } finally {
+        confirmInFlightRef.current = false;
+      }
+    })();
   };
 
   const handleWebPress = () => {

@@ -114,4 +114,60 @@ describe('SlideToConfirm', () => {
     expect(onConfirm).toHaveBeenCalledWith('');
     expect(view.queryByLabelText('Press again to confirm: Pause Factory')).toBeNull();
   });
+
+  it('stays armed when parent re-renders with a new inline onConfirm identity and recovers from synchronous throw', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    Object.defineProperty(Platform, 'OS', { value: 'web', configurable: true });
+    const calls: string[] = [];
+    const view = await render(
+      <SlideToConfirm
+        label="Pause Factory"
+        confirmLabel="Pause"
+        onConfirm={() => {
+          calls.push('first');
+          throw new Error('sync boom');
+        }}
+      />,
+    );
+
+    await fireEvent.press(view.getByLabelText('Pause: Pause Factory'));
+    expect(view.getByLabelText('Press again to confirm: Pause Factory')).toBeTruthy();
+
+    // Parent re-renders with a brand-new inline callback reference -> must STAY armed.
+    await view.rerender(
+      <SlideToConfirm
+        label="Pause Factory"
+        confirmLabel="Pause"
+        onConfirm={() => {
+          calls.push('re-rendered-throw');
+          throw new Error('sync boom');
+        }}
+      />,
+    );
+    expect(view.getByLabelText('Press again to confirm: Pause Factory')).toBeTruthy();
+
+    await act(async () => {
+      jest.advanceTimersByTime(400);
+    });
+    await fireEvent.press(view.getByLabelText('Press again to confirm: Pause Factory'));
+    expect(calls).toEqual(['re-rendered-throw']);
+
+    // Re-arm and confirm again to prove confirmInFlightRef was cleared after sync throw.
+    await view.rerender(
+      <SlideToConfirm
+        label="Pause Factory"
+        confirmLabel="Pause"
+        onConfirm={() => {
+          calls.push('recovered');
+        }}
+      />,
+    );
+    await fireEvent.press(view.getByLabelText('Pause: Pause Factory'));
+    await act(async () => {
+      jest.advanceTimersByTime(400);
+    });
+    await fireEvent.press(view.getByLabelText('Press again to confirm: Pause Factory'));
+    expect(calls).toEqual(['re-rendered-throw', 'recovered']);
+  });
 });
