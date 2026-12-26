@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
+  CommandPalette,
   createRemoteQueryClient,
   PrivacyVeil,
   RemoteAppProvider,
@@ -158,6 +159,10 @@ function RemoteShell() {
             <Stack.Screen name="incidents/[id]" options={{ title: 'Incident War Room' }} />
             <Stack.Screen name="p/[pluginId]/[...path]" options={{ title: appName }} />
           </Stack>
+          <CommandPalette
+            disabled={privacyVeilVisible || biometricLocked}
+            onNavigate={(href) => router.replace(href as never)}
+          />
           <PrivacyVeil
             visible={privacyVeilVisible}
             locked={biometricLocked}

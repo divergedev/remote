@@ -14,6 +14,7 @@ export * from './api/errors';
 export * from './api/query-client';
 export * from './components/CellPill';
 export * from './components/CellSwitcher';
+export * from './components/CommandPalette';
 export * from './components/ConnectionBanner';
 export * from './components/PrivacyVeil';
 export * from './components/QrPairModal';

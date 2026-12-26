@@ -10,7 +10,7 @@
   "scripts": {
     "gen:protos": "node scripts/gen-protos.mjs",
     "gen:protos:remote": "node scripts/gen-protos.mjs --remote",
-    "typecheck": "npm run typecheck --workspace=@divergedev/remote-core && npm run typecheck --workspace=@divergedev/remote-plugin-converge && npm run typecheck --workspace=@divergedev/remote-plugin-diverge && npm run typecheck --workspace=@divergedev/remote",
+    "typecheck": "npm run typecheck --workspace=@divergedev/remote-core && npm run typecheck --workspace=@divergedev/remote-plugin-converge && npm run typecheck --workspace=@divergedev/remote-plugin-diverge && npm run typecheck --workspace=@divergedev/remote-plugin-candela && npm run typecheck --workspace=@divergedev/remote",
     "test": "npm test --workspace=@divergedev/remote",
     "test:properties": "npm run test:properties --workspace=@divergedev/remote",
     "build:web": "npm run build:web --workspace=@divergedev/remote",

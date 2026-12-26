@@ -8,7 +8,9 @@
       "@divergedev/remote-plugin-converge": ["./packages/plugin-converge/src/index.ts"],
       "@divergedev/remote-plugin-converge/*": ["./packages/plugin-converge/src/*"],
       "@divergedev/remote-plugin-diverge": ["./packages/plugin-diverge/src/index.ts"],
-      "@divergedev/remote-plugin-diverge/*": ["./packages/plugin-diverge/src/*"]
+      "@divergedev/remote-plugin-diverge/*": ["./packages/plugin-diverge/src/*"],
+      "@divergedev/remote-plugin-candela": ["./packages/plugin-candela/src/index.ts"],
+      "@divergedev/remote-plugin-candela/*": ["./packages/plugin-candela/src/*"]
     }
   }
 }

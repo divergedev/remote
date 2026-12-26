@@ -1,4 +1,5 @@
 import type { RemotePlugin } from '@divergedev/remote-core';
+import { candelaPlugin } from '@divergedev/remote-plugin-candela';
 import { convergePlugin } from '@divergedev/remote-plugin-converge';
 import { divergePlugin } from '@divergedev/remote-plugin-diverge';
 
@@ -7,4 +8,4 @@ import { divergePlugin } from '@divergedev/remote-plugin-diverge';
  * Private wrapper apps compose their own plugin list (e.g. OSS plugins + private extensions)
  * without runtime-downloaded JS bundles.
  */
-export const defaultPlugins: RemotePlugin[] = [convergePlugin, divergePlugin];
+export const defaultPlugins: RemotePlugin[] = [convergePlugin, divergePlugin, candelaPlugin];
