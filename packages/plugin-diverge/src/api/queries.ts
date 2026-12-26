@@ -196,11 +196,11 @@ export function useWakeEnvironment() {
         name: input.name,
       });
     },
-    onSuccess: async (_res, input) => {
-      await qc.invalidateQueries({
+    onSuccess: (_res, input) => {
+      void qc.invalidateQueries({
         queryKey: [...prefix, 'environments', 'detail', input.namespace, input.name],
       });
-      await qc.invalidateQueries({ queryKey: [...prefix, 'environments'] });
+      void qc.invalidateQueries({ queryKey: [...prefix, 'environments'] });
     },
   });
 }

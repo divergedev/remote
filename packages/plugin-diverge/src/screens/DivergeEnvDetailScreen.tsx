@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
@@ -43,6 +43,8 @@ export default function DivergeEnvDetailScreen(props: Partial<PluginRouteProps>)
   const [logsPaused, setLogsPaused] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [waking, setWaking] = useState(false);
+  const [wakeAttemptId, setWakeAttemptId] = useState(0);
+  const activeAttemptRef = useRef(0);
 
   const envQ = useDivergeEnvironment(namespace, name, {
     refetchInterval: waking ? 2000 : false,
@@ -58,23 +60,32 @@ export default function DivergeEnvDetailScreen(props: Partial<PluginRouteProps>)
   const hibernated = isEnvironmentHibernated(env);
   const phase = env?.status?.phase ?? '';
 
+  // Readiness check: ends waking as soon as the environment reaches Running.
   useEffect(() => {
-    if (!waking) {
-      return;
-    }
-    if (!hibernated && phase === 'Running') {
+    if (waking && !hibernated && phase === 'Running') {
+      activeAttemptRef.current += 1;
       setWaking(false);
+    }
+  }, [waking, hibernated, phase]);
+
+  // Timeout check: exactly one 45s deadline per wake attempt.
+  useEffect(() => {
+    if (wakeAttemptId === 0) {
       return;
     }
     const timer = setTimeout(() => {
-      setWaking(false);
+      if (activeAttemptRef.current === wakeAttemptId) {
+        activeAttemptRef.current += 1;
+        setWaking(false);
+        setActionError('Preview wake timed out after 45s. You can retry.');
+      }
     }, 45_000);
     const maybeTimer = timer as unknown as { unref?: () => void };
     if (typeof maybeTimer.unref === 'function') {
       maybeTimer.unref();
     }
     return () => clearTimeout(timer);
-  }, [waking, hibernated, phase]);
+  }, [wakeAttemptId]);
 
   if (!cell) {
     return (
@@ -104,16 +115,22 @@ export default function DivergeEnvDetailScreen(props: Partial<PluginRouteProps>)
   const hooks = hooksQ.data?.jobs ?? [];
   const rawUrl = env?.status?.url ?? '';
   const safeUrl = rawUrl && isSafeHttpUrl(rawUrl) ? rawUrl : '';
-  const isWaking = waking || wakeEnv.isPending;
+  const isWaking = waking;
 
   const handleWake = async () => {
+    const attempt = activeAttemptRef.current + 1;
+    activeAttemptRef.current = attempt;
     setActionError(null);
+    setWakeAttemptId(attempt);
     setWaking(true);
     try {
       await wakeEnv.mutateAsync({ namespace, name });
     } catch (err) {
-      setWaking(false);
-      setActionError(err instanceof Error ? err.message : String(err));
+      if (activeAttemptRef.current === attempt) {
+        activeAttemptRef.current += 1;
+        setWaking(false);
+        setActionError(err instanceof Error ? err.message : String(err));
+      }
     }
   };
 

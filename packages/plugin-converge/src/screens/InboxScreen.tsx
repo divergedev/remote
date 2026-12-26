@@ -73,6 +73,8 @@ export default function InboxScreen() {
 
   const [filter, setFilter] = useState<InboxFilter>('all');
   const [expandedSteerId, setExpandedSteerId] = useState<string | null>(null);
+  const expandedSteerIdRef = React.useRef<string | null>(null);
+  expandedSteerIdRef.current = expandedSteerId;
   const [steerDraft, setSteerDraft] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -150,8 +152,10 @@ export default function InboxScreen() {
         expectedHeadSha: headSha,
         instructions: trimmed,
       });
-      setSteerDraft('');
-      setExpandedSteerId(null);
+      if (expandedSteerIdRef.current === workflowId) {
+        setSteerDraft('');
+        setExpandedSteerId(null);
+      }
       setActionNotice(`Sent steering note to ${workflowId}.`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
@@ -375,6 +379,7 @@ export default function InboxScreen() {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`Quick steer ${run.workflowId}`}
+                      disabled={steerTask.isPending}
                       onPress={() => {
                         setActionError(null);
                         setExpandedSteerId(steerOpen ? null : run.workflowId);
@@ -398,6 +403,7 @@ export default function InboxScreen() {
                     placeholderTextColor={theme.textMuted}
                     value={steerDraft}
                     onChangeText={setSteerDraft}
+                    editable={!steerTask.isPending}
                     multiline
                     style={[
                       styles.steerInput,

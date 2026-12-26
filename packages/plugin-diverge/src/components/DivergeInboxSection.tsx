@@ -24,7 +24,7 @@ function DivergeInboxSectionContent({ cell, limit }: { cell: CellConfig; limit: 
   const extendTTL = useExtendEnvironmentTTL();
   const wakeEnv = useWakeEnvironment();
   const [actionError, setActionError] = useState<string | null>(null);
-  const [wakingKey, setWakingKey] = useState<string | null>(null);
+  const [pendingWakes, setPendingWakes] = useState<Record<string, boolean>>({});
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -72,13 +72,20 @@ function DivergeInboxSectionContent({ cell, limit }: { cell: CellConfig; limit: 
   const handleWake = async (namespace: string, name: string) => {
     const key = `${namespace}/${name}`;
     setActionError(null);
-    setWakingKey(key);
+    setPendingWakes((cur) => ({ ...cur, [key]: true }));
     try {
       await wakeEnv.mutateAsync({ namespace, name });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
     } finally {
-      setWakingKey((cur) => (cur === key ? null : cur));
+      setPendingWakes((cur) => {
+        if (!cur[key]) {
+          return cur;
+        }
+        const next = { ...cur };
+        delete next[key];
+        return next;
+      });
     }
   };
 
@@ -198,12 +205,12 @@ function DivergeInboxSectionContent({ cell, limit }: { cell: CellConfig; limit: 
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Wake ${env.name}`}
-                  disabled={wakeEnv.isPending && wakingKey === `${env.namespace}/${env.name}`}
+                  disabled={Boolean(pendingWakes[`${env.namespace}/${env.name}`])}
                   onPress={() => void handleWake(env.namespace, env.name)}
                   style={[styles.secondaryBtn, { borderColor: theme.primary, backgroundColor: theme.primary }]}
                 >
                   <Text style={{ color: theme.primaryText, fontSize: 12, fontWeight: '700' }}>
-                    {wakingKey === `${env.namespace}/${env.name}` ? 'Waking…' : 'Wake'}
+                    {pendingWakes[`${env.namespace}/${env.name}`] ? 'Waking…' : 'Wake'}
                   </Text>
                 </Pressable>
               ) : null}
@@ -234,7 +241,7 @@ function DivergeInboxSectionContent({ cell, limit }: { cell: CellConfig; limit: 
       {hibernatedEnvs.map((env) => {
         const key = `${env.namespace}/${env.name}`;
         const inspectHref = `/p/diverge/envs/${encodeURIComponent(env.namespace)}/${encodeURIComponent(env.name)}`;
-        const isWaking = wakingKey === key && wakeEnv.isPending;
+        const isWaking = Boolean(pendingWakes[key]);
         return (
           <View
             key={`hibernated:${key}`}

@@ -89,7 +89,7 @@ export function DivergeRunLinkSlot(props: PluginSlotProps) {
   const groupsQ = useDivergePreviewGroups();
   const envsQ = useDivergeEnvironments();
   const wakeEnv = useWakeEnvironment();
-  const [wakingKey, setWakingKey] = useState<string | null>(null);
+  const [pendingWakes, setPendingWakes] = useState<Record<string, boolean>>({});
   const [wakeError, setWakeError] = useState<string | null>(null);
 
   const candidateIds = useMemo(
@@ -118,19 +118,29 @@ export function DivergeRunLinkSlot(props: PluginSlotProps) {
       return [];
     }
     const envs = envsQ.data?.environments ?? [];
-    return envs.filter((env) => matchesPreviewGroup(env, candidateIds));
+    return envs.filter((env) => {
+      const labelRunId = env.labels?.['converge.divergedev.io/run-id']?.trim();
+      return Boolean(labelRunId) && candidateIds.includes(labelRunId);
+    });
   }, [divergeCell, candidateIds, envsQ.data?.environments]);
 
   const handleWakeEnv = async (namespace: string, name: string) => {
     const key = `${namespace}/${name}`;
     setWakeError(null);
-    setWakingKey(key);
+    setPendingWakes((cur) => ({ ...cur, [key]: true }));
     try {
       await wakeEnv.mutateAsync({ namespace, name });
     } catch (err) {
       setWakeError(err instanceof Error ? err.message : String(err));
     } finally {
-      setWakingKey((cur) => (cur === key ? null : cur));
+      setPendingWakes((cur) => {
+        if (!cur[key]) {
+          return cur;
+        }
+        const next = { ...cur };
+        delete next[key];
+        return next;
+      });
     }
   };
 
@@ -247,7 +257,7 @@ export function DivergeRunLinkSlot(props: PluginSlotProps) {
         const key = `${env.namespace}/${env.name}`;
         const href = `/p/diverge/envs/${encodeURIComponent(env.namespace)}/${encodeURIComponent(env.name)}`;
         const hibernated = isEnvironmentHibernated(env);
-        const isWaking = wakingKey === key && wakeEnv.isPending;
+        const isWaking = Boolean(pendingWakes[key]);
         const rawUrl = env.status?.url ?? '';
         const safeUrl = rawUrl && isSafeHttpUrl(rawUrl) ? rawUrl : '';
         return (
