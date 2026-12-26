@@ -99,7 +99,8 @@ export function QuickSteerChips({
       ) : null}
       {feedback ? (
         <Text
-          accessibilityRole="alert"
+          accessibilityRole={feedback.kind === 'err' ? 'alert' : undefined}
+          accessibilityLiveRegion={feedback.kind === 'err' ? 'assertive' : 'polite'}
           style={[
             styles.hint,
             { color: feedback.kind === 'ok' ? theme.okText : theme.warnText },

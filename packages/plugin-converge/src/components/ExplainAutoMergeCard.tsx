@@ -13,18 +13,41 @@ export interface ExplainGate {
 export interface ExplainAutoMergeCardProps {
   gates: ExplainGate[];
   runState?: string;
+  hasServerGates?: boolean;
 }
 
-export function ExplainAutoMergeCard({ gates, runState }: ExplainAutoMergeCardProps) {
+export function ExplainAutoMergeCard({
+  gates,
+  runState,
+  hasServerGates = true,
+}: ExplainAutoMergeCardProps) {
   const theme = useTheme();
   if (gates.length === 0) {
     return null;
   }
 
   const blockingGates = gates.filter((g) => g.required !== false && !g.passed);
-  const advisoryPending = gates.filter((g) => g.required === false && !g.passed);
+  const advisoryUnpassed = gates.filter((g) => g.required === false && !g.passed);
 
   if (blockingGates.length === 0) {
+    if (!hasServerGates) {
+      return (
+        <View
+          accessibilityRole="summary"
+          testID="explain-automerge-card"
+          style={[styles.card, { borderColor: theme.warn, backgroundColor: theme.warnBg }]}
+        >
+          <Text style={[styles.title, { color: theme.warnText }]}>Gate Evidence Incomplete</Text>
+          <Text style={[styles.body, { color: theme.warnText }]}>
+            No server merge-gate rows were returned
+            {runState ? ` (state: ${runState})` : ''}; local safety checks passed.
+            {advisoryUnpassed.length > 0
+              ? ` ${advisoryUnpassed.length} advisory gate(s) not passed.`
+              : ''}
+          </Text>
+        </View>
+      );
+    }
     return (
       <View
         accessibilityRole="summary"
@@ -35,8 +58,8 @@ export function ExplainAutoMergeCard({ gates, runState }: ExplainAutoMergeCardPr
         <Text style={[styles.body, { color: theme.okText }]}>
           All required safety fences passed
           {runState ? ` (state: ${runState})` : ''}.
-          {advisoryPending.length > 0
-            ? ` ${advisoryPending.length} advisory gate(s) still pending.`
+          {advisoryUnpassed.length > 0
+            ? ` ${advisoryUnpassed.length} advisory gate(s) not passed.`
             : ''}
         </Text>
       </View>
@@ -61,9 +84,9 @@ export function ExplainAutoMergeCard({ gates, runState }: ExplainAutoMergeCardPr
           </Text>
         ))}
       </View>
-      {advisoryPending.length > 0 ? (
+      {advisoryUnpassed.length > 0 ? (
         <Text style={[styles.advisory, { color: theme.warnText }]}>
-          Plus {advisoryPending.length} advisory gate(s) pending.
+          Plus {advisoryUnpassed.length} advisory gate(s) not passed.
         </Text>
       ) : null}
     </View>

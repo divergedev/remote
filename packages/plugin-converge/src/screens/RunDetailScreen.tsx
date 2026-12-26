@@ -432,7 +432,11 @@ export default function RunWorkbenchScreen() {
           <Text style={[styles.sectionTitle, { color: theme.text }]}>
             Auto-Merge Safety Fence Matrix ({fenceRows.length} gates)
           </Text>
-          <ExplainAutoMergeCard gates={fenceRows} runState={summary?.state} />
+          <ExplainAutoMergeCard
+            gates={fenceRows}
+            runState={summary?.state}
+            hasServerGates={(detail?.mergeGates ?? []).length > 0}
+          />
           {fenceRows.map((gate) => (
             <View
               key={gate.name}

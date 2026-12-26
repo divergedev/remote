@@ -29,22 +29,35 @@ describe('ExplainAutoMergeCard', () => {
     expect(screen.getByText(/2 required gate\(s\) blocking auto-merge \(state: VERIFYING\)/)).toBeTruthy();
     expect(screen.getByText(/codeowners \(pending\): Needs 1 approval/)).toBeTruthy();
     expect(screen.getByText(/policy_digest \(failed\): Awaiting verification/)).toBeTruthy();
-    expect(screen.getByText(/Plus 1 advisory gate\(s\) pending\./)).toBeTruthy();
+    expect(screen.getByText(/Plus 1 advisory gate\(s\) not passed\./)).toBeTruthy();
   });
 
-  it('shows clear state when all required gates pass even if advisory gates are pending', async () => {
+  it('shows clear state when all required gates pass even if advisory gates have not passed', async () => {
     await render(
       <ExplainAutoMergeCard
         runState="PUBLISHED"
         gates={[
           { name: 'ci_green', passed: true, status: 'passed', required: true },
-          { name: 'advisory_check', passed: false, status: 'pending', required: false },
+          { name: 'advisory_check', passed: false, status: 'failed', required: false },
         ]}
       />,
     );
 
     expect(screen.getByText('Auto-Merge Gates Clear')).toBeTruthy();
-    expect(screen.getByText(/1 advisory gate\(s\) still pending\./)).toBeTruthy();
+    expect(screen.getByText(/1 advisory gate\(s\) not passed\./)).toBeTruthy();
+  });
+
+  it('warns when server merge-gate evidence is missing even if local gates pass', async () => {
+    await render(
+      <ExplainAutoMergeCard
+        runState="VERIFYING"
+        hasServerGates={false}
+        gates={[{ name: 'residency_pinned', passed: true, status: 'passed', required: true }]}
+      />,
+    );
+
+    expect(screen.getByText('Gate Evidence Incomplete')).toBeTruthy();
+    expect(screen.getByText(/No server merge-gate rows were returned/)).toBeTruthy();
   });
 });
 
@@ -58,7 +71,9 @@ describe('QuickSteerChips', () => {
 
     await waitFor(() => {
       expect(onSteer).toHaveBeenCalledWith(preset.instructions, preset.label);
-      expect(screen.getByText(`Steer queued: ${preset.label}`)).toBeTruthy();
+      const msg = screen.getByText(`Steer queued: ${preset.label}`);
+      expect(msg.props.accessibilityLiveRegion).toBe('polite');
+      expect(msg.props.accessibilityRole).toBeUndefined();
     });
   });
 
@@ -70,7 +85,9 @@ describe('QuickSteerChips', () => {
     await fireEvent.press(screen.getByLabelText(`Quick steer: ${preset.label}`));
 
     await waitFor(() => {
-      expect(screen.getByText('head SHA stale')).toBeTruthy();
+      const msg = screen.getByText('head SHA stale');
+      expect(msg.props.accessibilityRole).toBe('alert');
+      expect(msg.props.accessibilityLiveRegion).toBe('assertive');
     });
   });
 
