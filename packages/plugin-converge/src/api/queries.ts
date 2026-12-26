@@ -1164,3 +1164,55 @@ export function useMissionStream(missionId: string, initialAfterSeq = 0n) {
 
   return { liveMessages, liveSummary, connected, reconnect, clearLiveSummary };
 }
+
+export interface EconomicsRollupParams {
+  startDate?: string;
+  endDate?: string;
+  repoPath?: string;
+  origin?: string;
+  team?: string;
+}
+
+export function useEconomicsRollup(params?: EconomicsRollupParams) {
+  const client = useConvergeClient();
+  const prefix = useCellQueryKeyPrefix();
+  return useQuery({
+    queryKey: ['converge', 'economicsRollup', ...prefix, params ?? {}],
+    enabled: Boolean(client),
+    retry: false,
+    queryFn: async () => {
+      return await client!.getEconomicsRollup({
+        startDate: params?.startDate ?? '',
+        endDate: params?.endDate ?? '',
+        repoPath: params?.repoPath ?? '',
+        origin: params?.origin ?? '',
+        team: params?.team ?? '',
+      });
+    },
+  });
+}
+
+export interface FailureMemoriesParams {
+  repoScope?: string;
+  graduationCandidatesOnly?: boolean;
+  minPreventedRetries?: number;
+  limit?: number;
+}
+
+export function useFailureMemories(params?: FailureMemoriesParams) {
+  const client = useConvergeClient();
+  const prefix = useCellQueryKeyPrefix();
+  return useQuery({
+    queryKey: ['converge', 'failureMemories', ...prefix, params ?? {}],
+    enabled: Boolean(client),
+    retry: false,
+    queryFn: async () => {
+      return await client!.listFailureMemories({
+        repoScope: params?.repoScope ?? '',
+        graduationCandidatesOnly: Boolean(params?.graduationCandidatesOnly),
+        minPreventedRetries: params?.minPreventedRetries ?? 0,
+        limit: params?.limit ?? 50,
+      });
+    },
+  });
+}
