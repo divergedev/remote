@@ -19,6 +19,7 @@ export interface ParsedConvergeError {
   message: string;
   confirmationUrl?: string;
   cellUrl?: string;
+  logicalKey?: string;
   plane?: string;
   retryable: boolean;
   requiresStepUp: boolean;

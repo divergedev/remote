@@ -14,8 +14,11 @@ import {
   authAdapter,
   discoverCellConfig,
   discoverPairingBundle,
+  discoverV3OrgBundle,
   isLoopbackHost,
   isPairingBundle,
+  isPairingV3Bundle,
+  logicalKeyFor,
   parsePairingInput,
   QrScannerPanel,
   regionBadgeColors,
@@ -32,15 +35,34 @@ interface PendingTrustConfirmation {
   cells: CellConfig[];
 }
 
+function moduleOrgRegionKey(cell: CellConfig): string {
+  const org = (cell.orgId ?? 'default').trim().toLowerCase() || 'default';
+  const mod = (cell.moduleId ?? cell.id ?? '').trim().toLowerCase();
+  const region = cell.cellRegion.trim().toLowerCase();
+  return `${org}\0${mod}\0${region}`;
+}
+
 function findRegionConflict(existing: CellConfig[], candidate: CellConfig): CellConfig | undefined {
   const normRegion = candidate.cellRegion.trim().toLowerCase();
   const normPlane = (candidate.plane ?? 'converge').trim().toLowerCase();
-  return existing.find(
-    (c) =>
-      c.apiBaseUrl !== candidate.apiBaseUrl &&
-      (c.plane ?? 'converge').trim().toLowerCase() === normPlane &&
-      c.cellRegion.trim().toLowerCase() === normRegion,
-  );
+  const candLogicalKey = candidate.logicalKey || logicalKeyFor(candidate);
+  return existing.find((c) => {
+    if (c.apiBaseUrl === candidate.apiBaseUrl) {
+      return false;
+    }
+    if ((c.logicalKey || logicalKeyFor(c)) === candLogicalKey) {
+      return true;
+    }
+    const cPlane = (c.plane ?? 'converge').trim().toLowerCase();
+    if (normPlane === 'module' && cPlane === 'module') {
+      return moduleOrgRegionKey(c) === moduleOrgRegionKey(candidate);
+    }
+    const bothHaveDistinctCellId =
+      Boolean(c.cellId?.trim()) &&
+      Boolean(candidate.cellId?.trim()) &&
+      c.cellId!.trim().toLowerCase() !== candidate.cellId!.trim().toLowerCase();
+    return cPlane === normPlane && c.cellRegion.trim().toLowerCase() === normRegion && !bothHaveDistinctCellId;
+  });
 }
 
 function existingCellRequiresReauth(candidate: CellConfig, existing: CellConfig): boolean {
@@ -103,6 +125,26 @@ export function PairScreen() {
     try {
       const parsed = parsePairingInput(raw, { isDev: __DEV__ });
       const existingCells = useSessionStore.getState().pairedCells;
+      if (isPairingV3Bundle(parsed)) {
+        const bundle = await discoverV3OrgBundle(parsed, globalThis.fetch, { isDev: __DEV__ });
+        const combined = [...bundle.cells, ...bundle.modules];
+        for (const cell of combined) {
+          const conflict = findRegionConflict(existingCells, cell);
+          if (conflict) {
+            const normRegion = cell.cellRegion.trim().toLowerCase();
+            const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
+            throw new Error(
+              `Cell "${cell.moduleId ?? cell.cellId ?? cell.id}" (${normPlane}/${normRegion}) is already paired to ${conflict.apiBaseUrl}. Remove it before pairing a different origin.`,
+            );
+          }
+          if (__DEV__ && devToken.trim() && isLoopbackHost(new URL(cell.apiBaseUrl).hostname)) {
+            cell.devBypassToken = devToken.trim();
+          }
+        }
+        setPendingTrust({ isBundle: true, orgLabel: bundle.orgLabel, cells: combined });
+        return;
+      }
+
       if (isPairingBundle(parsed)) {
         const bundle = await discoverPairingBundle(parsed, globalThis.fetch, { isDev: __DEV__ });
         for (const cell of bundle.cells) {
@@ -178,6 +220,10 @@ export function PairScreen() {
         if (pendingTrust.isBundle) {
           for (const cell of pendingTrust.cells) {
             if (cell.devBypassToken) {
+              continue;
+            }
+            // Modules use lazy per-module sign-in on first open to avoid chaining OAuth popups.
+            if ((cell.plane ?? 'converge').trim().toLowerCase() === 'module') {
               continue;
             }
             const existing = alreadyPairedByUrl.get(cell.apiBaseUrl);
@@ -271,13 +317,23 @@ export function PairScreen() {
         const convergeCell = pendingTrust.cells.find(
           (c) => (c.plane ?? 'converge').trim().toLowerCase() === 'converge',
         );
+        const firstCoreCell = pendingTrust.cells.find(
+          (c) => (c.plane ?? 'converge').trim().toLowerCase() !== 'module',
+        );
         const hasConvergeCell = useSessionStore.getState().getActiveCellForPlane('converge') !== null;
         const activateCellUrl = convergeCell
           ? convergeCell.apiBaseUrl
           : !hasConvergeCell
-            ? pendingTrust.cells[0].apiBaseUrl
+            ? (firstCoreCell ?? pendingTrust.cells[0]).apiBaseUrl
             : null;
         addOrUpdateCells(pendingTrust.cells, qc, activateCellUrl);
+        for (const mod of pendingTrust.cells) {
+          if ((mod.plane ?? 'converge').trim().toLowerCase() === 'module') {
+            useSessionStore
+              .getState()
+              .setModuleAuthStatus(mod.logicalKey || logicalKeyFor(mod), 'needs_sign_in');
+          }
+        }
         setPendingTrust(null);
         router.replace((convergeCell ? '/(tabs)/inbox' : '/p/diverge/hub') as never);
         return;

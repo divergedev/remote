@@ -342,6 +342,7 @@ describe('multi-plane discovery & session store', () => {
         oidcEnabled: true,
         issuerUrl: 'https://id.example.com',
         cliClientId: 'diverge-cli-public',
+        cellRegion: 'us',
         scopes: ['openid', 'profile', 'email'],
       },
       'https://diverge.example.com',
@@ -354,8 +355,20 @@ describe('multi-plane discovery & session store', () => {
     expect(() =>
       validateAuthDiscovery(
         {
+          oidcEnabled: true,
+          issuerUrl: 'https://id.example.com',
+          cliClientId: 'diverge-cli-public',
+        },
+        'https://diverge.example.com',
+      ),
+    ).toThrow(/cellRegion/);
+
+    expect(() =>
+      validateAuthDiscovery(
+        {
           issuer: 'https://id.example.com',
           cliClientId: 'should-not-fallback-for-converge',
+          cellRegion: 'us',
         },
         'https://converge.example.com',
       ),

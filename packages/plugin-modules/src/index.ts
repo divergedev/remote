@@ -1,0 +1,27 @@
+export * from './types';
+export { computeDisplayedConfirmHash } from './confirm-hash';
+export {
+  ModuleApiError,
+  CORE_ID_RE,
+  currentModulePlatform,
+  defaultClientInfo,
+  resolveModuleEndpointUrl,
+  isAllowedModuleExternalUrl,
+  scopeSlotContext,
+  isValidModuleScreenId,
+  isValidCoreTargetId,
+  generateIdempotencyKey,
+  fetchModuleManifest,
+  fetchModuleSlot,
+  fetchModuleScreen,
+  invokeModuleAction,
+  type ModuleFetchOptions,
+} from './client';
+export { ChartBlockView } from './components/ChartBlock';
+export { FilterBarBlockView } from './components/FilterBarBlock';
+export { ParameterSheet, type ParameterSheetProps } from './components/ParameterSheet';
+export { BlockRenderer, type BlockRendererProps } from './components/BlockRenderer';
+export { ModuleSlotHost, type ModuleSlotHostProps } from './components/ModuleSlotHost';
+export { ModuleHubScreen } from './screens/ModuleHubScreen';
+export { ModuleScreen } from './screens/ModuleScreen';
+export { modulesPlugin } from './plugin';

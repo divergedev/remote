@@ -3,25 +3,70 @@ import { create } from 'zustand';
 import { authAdapter } from '../api/auth';
 import type { ParsedConvergeError } from '../api/errors';
 import { useUIStore } from './ui-store';
-import type { CellConfig } from '../types/cell';
+import { logicalKeyFor, type CellConfig, type OrgPolicy } from '../types/cell';
 
 export const BIOMETRIC_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
-function emptyErrorMap(): Record<string, ParsedConvergeError> {
-  return Object.create(null) as Record<string, ParsedConvergeError>;
+export type ModuleAuthStatus = 'unknown' | 'connected' | 'needs_sign_in' | 'unavailable';
+
+function emptyMap<T>(): Record<string, T> {
+  return Object.create(null) as Record<string, T>;
 }
 
-function cloneErrorMap(src: Record<string, ParsedConvergeError>): Record<string, ParsedConvergeError> {
-  return Object.assign(emptyErrorMap(), src);
+function cloneMap<T>(src: Record<string, T>): Record<string, T> {
+  return Object.assign(emptyMap<T>(), src);
 }
 
 function errorKeyFor(err: ParsedConvergeError): string {
-  return err.cellUrl || (err.plane ?? 'converge').trim().toLowerCase();
+  return err.logicalKey || err.cellUrl || (err.plane ?? 'converge').trim().toLowerCase();
 }
 
 function nextLastError(errorsByKey: Record<string, ParsedConvergeError>): ParsedConvergeError | null {
   const values = Object.values(errorsByKey);
   return values.length > 0 ? values[values.length - 1] : null;
+}
+
+function cellLogicalKey(cell: CellConfig): string {
+  return cell.logicalKey || logicalKeyFor(cell);
+}
+
+function moduleOrgRegionKey(cell: CellConfig): string {
+  const org = (cell.orgId ?? 'default').trim().toLowerCase() || 'default';
+  const mod = (cell.moduleId ?? cell.id ?? '').trim().toLowerCase();
+  const region = cell.cellRegion.trim().toLowerCase();
+  return `${org}\0${mod}\0${region}`;
+}
+
+function checkCellConflict(existing: CellConfig[], candidate: CellConfig): string | null {
+  const candPlane = (candidate.plane ?? 'converge').trim().toLowerCase();
+  const candLogicalKey = cellLogicalKey(candidate);
+  const candRegion = candidate.cellRegion.trim().toLowerCase();
+
+  for (const c of existing) {
+    if (c.apiBaseUrl === candidate.apiBaseUrl) {
+      continue;
+    }
+    const cPlane = (c.plane ?? 'converge').trim().toLowerCase();
+    // Exact logicalKey collision across different origins is always rejected.
+    if (cellLogicalKey(c) === candLogicalKey) {
+      return `Cell "${candidate.cellId ?? candidate.moduleId ?? candidate.id}" (${candPlane}/${candRegion}) is already paired to ${c.apiBaseUrl}. Remove that cell before pairing a different origin for the same logical key.`;
+    }
+    if (candPlane === 'module' && cPlane === 'module') {
+      if (moduleOrgRegionKey(c) === moduleOrgRegionKey(candidate)) {
+        return `Module "${candidate.moduleId ?? candidate.id}" in region "${candRegion}" is already paired to ${c.apiBaseUrl}. Remove it before pairing a different origin.`;
+      }
+      continue;
+    }
+    // Preserve v1/v2 single-cell-per-region invariant only when neither cell has an explicit distinct cellId.
+    const bothHaveDistinctCellId =
+      Boolean(c.cellId?.trim()) &&
+      Boolean(candidate.cellId?.trim()) &&
+      c.cellId!.trim().toLowerCase() !== candidate.cellId!.trim().toLowerCase();
+    if (cPlane === candPlane && c.cellRegion.trim().toLowerCase() === candRegion && !bothHaveDistinctCellId) {
+      return `Region "${candRegion}" (${candPlane}) is already paired to ${c.apiBaseUrl}. Remove that cell before pairing a different origin for the same region.`;
+    }
+  }
+  return null;
 }
 
 export interface SessionState {
@@ -35,6 +80,8 @@ export interface SessionState {
   lastBackgroundedAt: number | null;
   lastError: ParsedConvergeError | null;
   errorsByKey: Record<string, ParsedConvergeError>;
+  moduleAuthStatus: Record<string, ModuleAuthStatus>;
+  orgPolicy: OrgPolicy;
   addOrUpdateCell: (cell: CellConfig, queryClient: QueryClient, activate?: boolean) => void;
   addOrUpdateCells: (cells: CellConfig[], queryClient: QueryClient, activateCellUrl?: string | null) => void;
   removeCell: (apiBaseUrl: string, queryClient: QueryClient) => Promise<void>;
@@ -51,9 +98,13 @@ export interface SessionState {
   setLastError: (err: ParsedConvergeError | null) => void;
   getErrorForKey: (key: string) => ParsedConvergeError | null;
   clearErrorForKey: (key: string) => void;
+  setModuleAuthStatus: (logicalKey: string, status: ModuleAuthStatus) => void;
+  clearModuleAuthStatus: (logicalKey: string) => void;
+  setOrgPolicy: (policy: OrgPolicy) => void;
   getActiveCell: () => CellConfig | null;
   getCellsByPlane: (plane: string) => CellConfig[];
   getActiveCellForPlane: (plane: string) => CellConfig | null;
+  getModulesForActiveCell: () => CellConfig[];
 }
 
 export const useSessionStore = create<SessionState>((set, get) => ({
@@ -66,21 +117,14 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   biometricLocked: false,
   lastBackgroundedAt: null,
   lastError: null,
-  errorsByKey: emptyErrorMap(),
+  errorsByKey: emptyMap<ParsedConvergeError>(),
+  moduleAuthStatus: emptyMap<ModuleAuthStatus>(),
+  orgPolicy: {},
 
   addOrUpdateCell(cell, queryClient, activate = true) {
-    const normRegion = cell.cellRegion.trim().toLowerCase();
-    const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
-    const conflict = get().pairedCells.find(
-      (c) =>
-        c.apiBaseUrl !== cell.apiBaseUrl &&
-        (c.plane ?? 'converge').trim().toLowerCase() === normPlane &&
-        c.cellRegion.trim().toLowerCase() === normRegion,
-    );
-    if (conflict) {
-      throw new Error(
-        `Region "${normRegion}" (${normPlane}) is already paired to ${conflict.apiBaseUrl}. Remove that cell before pairing a different origin for the same region.`,
-      );
+    const conflictErr = checkCellConflict(get().pairedCells, cell);
+    if (conflictErr) {
+      throw new Error(conflictErr);
     }
     const existing = get().pairedCells.filter((c) => c.apiBaseUrl !== cell.apiBaseUrl);
     const nextCells = [...existing, cell];
@@ -95,7 +139,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         sessionEpoch: s.sessionEpoch + 1,
         cellsRevision: s.cellsRevision + 1,
         lastError: null,
-        errorsByKey: emptyErrorMap(),
+        errorsByKey: emptyMap<ParsedConvergeError>(),
+        moduleAuthStatus: emptyMap<ModuleAuthStatus>(),
       }));
     } else {
       queryClient.removeQueries({ queryKey: ['diverge'] });
@@ -108,35 +153,24 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       return;
     }
     const batchUrls = new Set<string>();
-    const batchPlaneRegions = new Set<string>();
+    const acceptedInBatch: CellConfig[] = [];
     for (const cell of cells) {
-      const normRegion = cell.cellRegion.trim().toLowerCase();
-      const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
       if (batchUrls.has(cell.apiBaseUrl)) {
         throw new Error(`Pairing bundle contains duplicate origin "${cell.apiBaseUrl}".`);
       }
-      batchUrls.add(cell.apiBaseUrl);
-      const planeRegionKey = `${normPlane}\0${normRegion}`;
-      if (batchPlaneRegions.has(planeRegionKey)) {
-        throw new Error(`Pairing bundle contains duplicate plane/region "${normPlane}/${normRegion}".`);
+      const batchConflict = checkCellConflict(acceptedInBatch, cell);
+      if (batchConflict) {
+        throw new Error(`Pairing bundle conflict: ${batchConflict}`);
       }
-      batchPlaneRegions.add(planeRegionKey);
+      batchUrls.add(cell.apiBaseUrl);
+      acceptedInBatch.push(cell);
     }
 
     const existing = get().pairedCells;
     for (const cell of cells) {
-      const normRegion = cell.cellRegion.trim().toLowerCase();
-      const normPlane = (cell.plane ?? 'converge').trim().toLowerCase();
-      const conflict = existing.find(
-        (c) =>
-          c.apiBaseUrl !== cell.apiBaseUrl &&
-          (c.plane ?? 'converge').trim().toLowerCase() === normPlane &&
-          c.cellRegion.trim().toLowerCase() === normRegion,
-      );
-      if (conflict) {
-        throw new Error(
-          `Region "${normRegion}" (${normPlane}) is already paired to ${conflict.apiBaseUrl}. Remove that cell before pairing a different origin for the same region.`,
-        );
+      const conflictErr = checkCellConflict(existing, cell);
+      if (conflictErr) {
+        throw new Error(conflictErr);
       }
     }
 
@@ -156,7 +190,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         sessionEpoch: s.sessionEpoch + 1,
         cellsRevision: s.cellsRevision + 1,
         lastError: null,
-        errorsByKey: emptyErrorMap(),
+        errorsByKey: emptyMap<ParsedConvergeError>(),
+        moduleAuthStatus: emptyMap<ModuleAuthStatus>(),
       }));
     } else {
       queryClient.removeQueries({ queryKey: ['diverge'] });
@@ -169,6 +204,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     if (!removedCell) {
       return;
     }
+    const removedLogicalKey = cellLogicalKey(removedCell);
     const nextCells = get().pairedCells.filter((c) => c.apiBaseUrl !== apiBaseUrl);
     if (get().activeCellUrl === apiBaseUrl) {
       void queryClient.cancelQueries();
@@ -181,18 +217,25 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         sessionEpoch: s.sessionEpoch + 1,
         cellsRevision: s.cellsRevision + 1,
         lastError: null,
-        errorsByKey: emptyErrorMap(),
+        errorsByKey: emptyMap<ParsedConvergeError>(),
+        moduleAuthStatus: emptyMap<ModuleAuthStatus>(),
       }));
     } else {
       set((s) => {
-        const nextErrors = cloneErrorMap(s.errorsByKey);
+        const nextErrors = cloneMap(s.errorsByKey);
         delete nextErrors[apiBaseUrl];
+        delete nextErrors[removedLogicalKey];
+        const nextModuleStatus = cloneMap(s.moduleAuthStatus);
+        delete nextModuleStatus[removedLogicalKey];
         const nextLast =
-          s.lastError?.cellUrl === apiBaseUrl ? nextLastError(nextErrors) : s.lastError;
+          s.lastError?.cellUrl === apiBaseUrl || s.lastError?.logicalKey === removedLogicalKey
+            ? nextLastError(nextErrors)
+            : s.lastError;
         return {
           pairedCells: nextCells,
           cellsRevision: s.cellsRevision + 1,
           errorsByKey: nextErrors,
+          moduleAuthStatus: nextModuleStatus,
           lastError: nextLast,
         };
       });
@@ -218,7 +261,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       principalId: null,
       sessionEpoch: s.sessionEpoch + 1,
       lastError: null,
-      errorsByKey: emptyErrorMap(),
+      errorsByKey: emptyMap<ParsedConvergeError>(),
+      moduleAuthStatus: emptyMap<ModuleAuthStatus>(),
     }));
   },
 
@@ -248,7 +292,8 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       principalId: null,
       sessionEpoch: s.sessionEpoch + 1,
       lastError: null,
-      errorsByKey: emptyErrorMap(),
+      errorsByKey: emptyMap<ParsedConvergeError>(),
+      moduleAuthStatus: emptyMap<ModuleAuthStatus>(),
       biometricLocked: false,
     }));
     if (clearTokens) {
@@ -287,7 +332,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
           return s;
         }
         const key = errorKeyFor(s.lastError);
-        const nextErrors = cloneErrorMap(s.errorsByKey);
+        const nextErrors = cloneMap(s.errorsByKey);
         delete nextErrors[key];
         return {
           errorsByKey: nextErrors,
@@ -298,7 +343,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
     const key = errorKeyFor(err);
     set((s) => {
-      const nextErrors = cloneErrorMap(s.errorsByKey);
+      const nextErrors = cloneMap(s.errorsByKey);
       nextErrors[key] = err;
       return {
         lastError: err,
@@ -319,7 +364,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         const lastKey = s.lastError ? errorKeyFor(s.lastError) : null;
         return lastKey === key ? { lastError: nextLastError(s.errorsByKey) } : s;
       }
-      const nextErrors = cloneErrorMap(s.errorsByKey);
+      const nextErrors = cloneMap(s.errorsByKey);
       delete nextErrors[key];
       const lastKey = s.lastError ? errorKeyFor(s.lastError) : null;
       return {
@@ -327,6 +372,29 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         lastError: lastKey === key ? nextLastError(nextErrors) : s.lastError,
       };
     });
+  },
+
+  setModuleAuthStatus(logicalKey, status) {
+    set((s) => {
+      const next = cloneMap(s.moduleAuthStatus);
+      next[logicalKey] = status;
+      return { moduleAuthStatus: next };
+    });
+  },
+
+  clearModuleAuthStatus(logicalKey) {
+    set((s) => {
+      if (!Object.prototype.hasOwnProperty.call(s.moduleAuthStatus, logicalKey)) {
+        return s;
+      }
+      const next = cloneMap(s.moduleAuthStatus);
+      delete next[logicalKey];
+      return { moduleAuthStatus: next };
+    });
+  },
+
+  setOrgPolicy(policy) {
+    set({ orgPolicy: { ...policy } });
   },
 
   getActiveCell() {
@@ -368,5 +436,32 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       pairedCells.find((c) => (c.plane ?? 'converge').trim().toLowerCase() === target) ??
       null
     );
+  },
+
+  getModulesForActiveCell() {
+    const active = get().getActiveCell();
+    if (!active) {
+      return [];
+    }
+    const activeRegion = active.cellRegion.trim().toLowerCase();
+    const activeOrg = (active.orgId ?? 'default').trim().toLowerCase() || 'default';
+    const activeIds = new Set<string>(
+      (active.cellId?.trim() ? [active.cellId] : [active.id])
+        .filter((v): v is string => Boolean(v && v.trim()))
+        .map((v) => v.trim().toLowerCase()),
+    );
+    return get().pairedCells.filter((c) => {
+      if ((c.plane ?? 'converge').trim().toLowerCase() !== 'module') {
+        return false;
+      }
+      const modOrg = (c.orgId ?? 'default').trim().toLowerCase() || 'default';
+      if (modOrg !== activeOrg) {
+        return false;
+      }
+      if (c.boundCellIds && c.boundCellIds.length > 0) {
+        return c.boundCellIds.some((id) => activeIds.has(id.trim().toLowerCase()));
+      }
+      return c.cellRegion.trim().toLowerCase() === activeRegion;
+    });
   },
 }));

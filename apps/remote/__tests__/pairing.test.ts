@@ -5,6 +5,7 @@ import {
   discoverCellConfig,
   discoverPairingBundle,
   isPairingBundle,
+  isPairingV3Bundle,
   parsePairingInput,
   validateAuthDiscovery,
 } from '@divergedev/remote-core/api/pairing';
@@ -62,7 +63,7 @@ describe('pairing & /auth/config validation', () => {
   });
 
   it('rejects unsupported versions and oversized payloads', () => {
-    expect(() => parsePairingInput(JSON.stringify({ v: 3, apiUrl: 'https://api.example.com' }))).toThrow(
+    expect(() => parsePairingInput(JSON.stringify({ v: 4, apiUrl: 'https://api.example.com' }))).toThrow(
       /Unsupported pairing payload version/i,
     );
     expect(() => parsePairingInput('x'.repeat(MAX_PAIRING_PAYLOAD_CHARS + 1))).toThrow(/maximum length/i);
@@ -73,7 +74,8 @@ describe('pairing & /auth/config validation', () => {
     expect(() => parsePairingInput('http://127.0.0.1:8080', { isDev: false })).toThrow(/HTTPS/i);
     const devParsed = parsePairingInput('http://127.0.0.1:8080', { isDev: true });
     expect(isPairingBundle(devParsed)).toBe(false);
-    if (!isPairingBundle(devParsed)) {
+    expect(isPairingV3Bundle(devParsed)).toBe(false);
+    if (!isPairingBundle(devParsed) && !isPairingV3Bundle(devParsed)) {
       expect(devParsed.apiUrl).toBe('http://127.0.0.1:8080');
     }
   });

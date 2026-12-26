@@ -652,15 +652,27 @@ try {
   }
   await runAxe(page, 'desktop-ops');
 
-  // 6. Mobile viewport check on Ops & Inbox
+  // 6. Mobile viewport check on Ops & Inbox (390x844 and 375x667)
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(300);
+  const mobile390Overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  );
+  report.checks.mobile390NoOverflow = mobile390Overflow;
   await runAxe(page, 'mobile-ops');
 
   await collectCsp();
   await page.goto(`${baseUrl}inbox`, { waitUntil: 'networkidle' });
   await page.waitForTimeout(400);
   await runAxe(page, 'mobile-inbox');
+
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.waitForTimeout(300);
+  const mobile375Overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  );
+  report.checks.mobile375NoOverflow = mobile375Overflow;
+  await runAxe(page, 'mobile-375-inbox');
 
   await collectCsp();
   report.storage = await page.evaluate(async () => {

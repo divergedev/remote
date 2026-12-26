@@ -1,6 +1,13 @@
 import React from 'react';
-import { SessionErrorBanner, type RemotePlugin } from '@divergedev/remote-core';
-import { useCallerIdentity } from './api/queries';
+import { router } from 'expo-router';
+import {
+  ConnectionBanner,
+  SessionErrorBanner,
+  useSessionStore,
+  type ParsedConvergeError,
+  type RemotePlugin,
+} from '@divergedev/remote-core';
+import { useCallerIdentity, useControlFlags, useFactorySummary } from './api/queries';
 import {
   unregisterPushDeviceForCell,
   usePushNotifications,
@@ -13,6 +20,35 @@ function ConvergePushBridge() {
 
 function ConvergeSessionBanner() {
   const { data: identity, refetch } = useCallerIdentity();
+  const flagsRes = useControlFlags();
+  const summaryRes = useFactorySummary();
+  const errorsByKey = useSessionStore((s) => s.errorsByKey);
+  const paused = Boolean(flagsRes?.data?.paused ?? summaryRes?.data?.controlFlags?.paused);
+  const breakerOpen = Boolean(summaryRes?.data?.canaryCircuitOpen);
+
+  if (paused || breakerOpen) {
+    const parts: string[] = [];
+    if (paused) parts.push('Factory PAUSED');
+    if (breakerOpen) parts.push('Canary breaker OPEN');
+    const priorityError: ParsedConvergeError = {
+      kind: 'RATE_LIMITED',
+      code: paused ? 'FACTORY_PAUSED' : 'BREAKER_OPEN',
+      message: `${parts.join(' · ')} — tap Ops to inspect`,
+      plane: 'converge',
+      retryable: true,
+      requiresStepUp: false,
+      requiresPasskey: false,
+    };
+    const extraErrors = Object.values(errorsByKey);
+    return (
+      <ConnectionBanner
+        error={priorityError}
+        extraErrors={extraErrors}
+        onAction={() => router.push('/(tabs)/ops' as never)}
+      />
+    );
+  }
+
   return (
     <SessionErrorBanner
       plane="converge"

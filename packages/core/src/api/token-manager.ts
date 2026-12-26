@@ -25,6 +25,7 @@ export interface TokenManagerOptions {
   refreshFn: RefreshTokenFn;
   onSessionExpired?: (cellKey: string) => void;
   now?: () => number;
+  keyFn?: (cell: CellConfig) => string;
 }
 
 /**
@@ -38,6 +39,7 @@ export class TokenManager {
   private readonly refreshFn: RefreshTokenFn;
   private readonly onSessionExpired?: (cellKey: string) => void;
   private readonly now: () => number;
+  private readonly keyFn: (cell: CellConfig) => string;
   private readonly inFlightRefresh = new Map<string, Promise<TokenSet>>();
   private readonly generation = new Map<string, number>();
 
@@ -46,6 +48,7 @@ export class TokenManager {
     this.refreshFn = opts.refreshFn;
     this.onSessionExpired = opts.onSessionExpired;
     this.now = opts.now ?? (() => Date.now());
+    this.keyFn = opts.keyFn ?? ((cell) => cell.apiBaseUrl);
   }
 
   private bumpGeneration(cellKey: string): number {
@@ -71,7 +74,7 @@ export class TokenManager {
   }
 
   async getValidAccessToken(cell: CellConfig, forceRefresh = false): Promise<string> {
-    const cellKey = cell.apiBaseUrl;
+    const cellKey = this.keyFn(cell);
     const genAtStart = this.generation.get(cellKey) ?? 0;
     const stored = await this.store.get(cellKey);
     if (!stored) {

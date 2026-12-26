@@ -19,8 +19,8 @@ const EXACT_ROUTES: Record<string, string> = {
   '/pair': '/pair',
 };
 
-const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const PLUGIN_SEGMENT_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+export const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const PLUGIN_SEGMENT_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const MAX_QUERY_KEYS = 8;
 const MAX_QUERY_VAL_LEN = 128;
 const BIDI_AND_CONTROL_RE =

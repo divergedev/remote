@@ -10,6 +10,8 @@
       "@divergedev/remote-plugin-converge/*": ["./packages/plugin-converge/src/*"],
       "@divergedev/remote-plugin-diverge": ["./packages/plugin-diverge/src/index.ts"],
       "@divergedev/remote-plugin-diverge/*": ["./packages/plugin-diverge/src/*"],
+      "@divergedev/remote-plugin-modules": ["./packages/plugin-modules/src/index.ts"],
+      "@divergedev/remote-plugin-modules/*": ["./packages/plugin-modules/src/*"],
       "@divergedev/remote-shell": ["./packages/shell/src/index.ts"],
       "@divergedev/remote-shell/*": ["./packages/shell/src/*"]
     }

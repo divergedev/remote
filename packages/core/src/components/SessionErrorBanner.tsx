@@ -1,7 +1,8 @@
 import React from 'react';
 import { Platform } from 'react-native';
 import { authAdapter } from '../api/auth';
-import { isTrustedConfirmationUrl } from '../api/errors';
+import { isTrustedConfirmationUrl, type ParsedConvergeError } from '../api/errors';
+import { logicalKeyFor } from '../types/cell';
 import { useSessionStore } from '../stores/session-store';
 import { ConnectionBanner } from './ConnectionBanner';
 
@@ -33,8 +34,17 @@ export function SessionErrorBanner({
 
   let visibleError = null as typeof lastError;
   let visibleErrorKey: string | null = null;
+  const activePlaneLogicalKey = activePlaneCell ? (activePlaneCell.logicalKey || logicalKeyFor(activePlaneCell)) : null;
+  const activeCellLogicalKey = activeCell ? (activeCell.logicalKey || logicalKeyFor(activeCell)) : null;
   if (normalizedPlane) {
-    if (activePlaneCell && hasOwn(activePlaneCell.apiBaseUrl)) {
+    if (activePlaneLogicalKey && hasOwn(activePlaneLogicalKey)) {
+      const candidate = errorsByKey[activePlaneLogicalKey];
+      if ((candidate.plane ?? 'converge').trim().toLowerCase() === normalizedPlane) {
+        visibleError = candidate;
+        visibleErrorKey = activePlaneLogicalKey;
+      }
+    }
+    if (!visibleError && activePlaneCell && hasOwn(activePlaneCell.apiBaseUrl)) {
       const candidate = errorsByKey[activePlaneCell.apiBaseUrl];
       if ((candidate.plane ?? 'converge').trim().toLowerCase() === normalizedPlane) {
         visibleError = candidate;
@@ -64,15 +74,24 @@ export function SessionErrorBanner({
       (!activePlaneCell || !lastError.cellUrl || lastError.cellUrl === activePlaneCell.apiBaseUrl)
     ) {
       visibleError = lastError;
-      visibleErrorKey = lastError.cellUrl || normalizedPlane;
+      visibleErrorKey = lastError.logicalKey || lastError.cellUrl || normalizedPlane;
     }
+  } else if (activeCellLogicalKey && hasOwn(activeCellLogicalKey)) {
+    visibleError = errorsByKey[activeCellLogicalKey];
+    visibleErrorKey = activeCellLogicalKey;
   } else if (activeCell && hasOwn(activeCell.apiBaseUrl)) {
     visibleError = errorsByKey[activeCell.apiBaseUrl];
     visibleErrorKey = activeCell.apiBaseUrl;
   } else if (lastError) {
     visibleError = lastError;
-    visibleErrorKey = lastError.cellUrl || (lastError.plane ?? 'converge').trim().toLowerCase();
+    visibleErrorKey = lastError.logicalKey || lastError.cellUrl || (lastError.plane ?? 'converge').trim().toLowerCase();
   }
+
+  const extraErrors: ParsedConvergeError[] = visibleError
+    ? Object.entries(errorsByKey)
+        .filter(([key]) => key !== visibleErrorKey)
+        .map(([, err]) => err)
+    : [];
 
   const errorPlane = (visibleError?.plane ?? 'converge').trim().toLowerCase();
   const targetCell = visibleError?.cellUrl
@@ -171,6 +190,7 @@ export function SessionErrorBanner({
   return (
     <ConnectionBanner
       error={visibleError}
+      extraErrors={extraErrors}
       onAction={() => void handleBannerAction()}
       onDismiss={clearVisibleError}
     />

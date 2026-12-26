@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -9,14 +9,19 @@ import {
 } from 'react-native';
 import { Slot, usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   CellSwitcher,
+  CommandPalette,
   PluginSlots,
   QrPairModal,
+  sanitizeDisplayText,
   usePluginRegistry,
   useRemoteApp,
   useSessionStore,
   useTheme,
+  type CommandPaletteItem,
+  type ResolvedPluginTab,
 } from '@divergedev/remote-core';
 import { useCallerIdentity } from '@divergedev/remote-plugin-converge';
 
@@ -24,22 +29,76 @@ export const unstable_settings = {
   initialRouteName: 'inbox',
 };
 
+export function isTabActive(pathname: string, item: ResolvedPluginTab): boolean {
+  const prefixes = item.matchPrefixes && item.matchPrefixes.length > 0 ? item.matchPrefixes : [item.match];
+  return prefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
+
+/**
+ * Selects up to 5 bottom tabs for narrow (< 768px) viewports according to Stage 1 adaptive rules:
+ *  - Diverge + (Modules or Ops) => Inbox · Missions · Floor · Diverge · More
+ *  - Modules (no Diverge)       => Inbox · Missions · Floor · Ops · Modules
+ *  - Default                    => Inbox · Missions · Floor · Catalog · Ops
+ */
+export function selectMobileTabs(navItems: ResolvedPluginTab[]): ResolvedPluginTab[] {
+  if (navItems.length <= 5) {
+    return navItems;
+  }
+  const byId = new Map(navItems.map((t) => [t.id, t]));
+  const hasDiverge = byId.has('diverge');
+  const hasModules = byId.has('modules');
+
+  if (hasDiverge) {
+    const base = ['inbox', 'missions', 'floor', 'diverge']
+      .map((id) => byId.get(id))
+      .filter((t): t is ResolvedPluginTab => Boolean(t));
+    base.push({
+      id: 'more',
+      pluginId: 'core',
+      label: 'More',
+      href: '/p/core/more',
+      match: '/p/core/more',
+      matchPrefixes: ['/p/core', '/ops', '/catalog', '/p/modules'],
+      order: 99,
+    });
+    return base.slice(0, 5);
+  }
+
+  if (hasModules) {
+    const picks = ['inbox', 'missions', 'floor', 'ops', 'modules']
+      .map((id) => byId.get(id))
+      .filter((t): t is ResolvedPluginTab => Boolean(t));
+    if (picks.length === 5) {
+      return picks;
+    }
+  }
+
+  return navItems.slice(0, 5);
+}
+
 export function TabsLayout() {
   const theme = useTheme();
   const router = useRouter();
   const pathname = usePathname();
+  const queryClient = useQueryClient();
   const { appName } = useRemoteApp();
   const registry = usePluginRegistry();
   const { width } = useWindowDimensions();
   const isWide = width >= 768;
   const insets = useSafeAreaInsets();
   const headerPaddingTop = Platform.OS === 'web' ? 10 : insets.top + 10;
-  const headerPaddingLeft = Platform.OS === 'web' ? 16 : Math.max(16, insets.left);
-  const headerPaddingRight = Platform.OS === 'web' ? 16 : Math.max(16, insets.right);
-  const tabBarPaddingBottom = Platform.OS === 'web' ? 10 : Math.max(insets.bottom, 12);
+  const headerPaddingLeft = Platform.OS === 'web' ? 12 : Math.max(12, insets.left);
+  const headerPaddingRight = Platform.OS === 'web' ? 12 : Math.max(12, insets.right);
+  const tabBarPaddingBottom = Platform.OS === 'web' ? 8 : Math.max(insets.bottom, 10);
 
   const pairedCells = useSessionStore((s) => s.pairedCells);
+  const activeCellUrl = useSessionStore((s) => s.activeCellUrl);
   const activeCell = useSessionStore((s) => s.getActiveCell());
+  const switchCell = useSessionStore((s) => s.switchCell);
+  const modulesForActiveCell = useMemo(
+    () => useSessionStore.getState().getModulesForActiveCell(),
+    [pairedCells, activeCellUrl],
+  );
   const { data: identity } = useCallerIdentity();
   const [qrOpen, setQrOpen] = useState(false);
 
@@ -48,13 +107,62 @@ export function TabsLayout() {
     pairedCells,
     isWeb: Platform.OS === 'web',
   });
+  const mobileTabs = useMemo(() => selectMobileTabs(navItems), [navItems]);
   const sessionBanners = registry.getSessionBanners();
+
+  const paletteItems = useMemo<CommandPaletteItem[]>(() => {
+    const items: CommandPaletteItem[] = [];
+    for (const tab of navItems) {
+      items.push({
+        id: `nav-${tab.pluginId}-${tab.id}`,
+        label: tab.label,
+        subtitle: tab.href,
+        group: 'Navigate',
+        keywords: `${tab.pluginId} ${tab.id}`,
+        onSelect: () => router.replace(tab.href as never),
+      });
+    }
+    items.push({
+      id: 'nav-core-doctor',
+      label: 'Connection Doctor',
+      subtitle: 'Inspect active cells and errors',
+      group: 'Navigate',
+      keywords: 'doctor debug status errors',
+      onSelect: () => router.push('/p/core/doctor' as never),
+    });
+    for (const mod of modulesForActiveCell) {
+      const modId = mod.moduleId ?? mod.id;
+      items.push({
+        id: `mod-${modId}`,
+        label: sanitizeDisplayText(mod.displayName),
+        subtitle: `${mod.cellRegion} · module`,
+        group: 'Modules',
+        keywords: modId,
+        onSelect: () => router.push(`/p/modules/${encodeURIComponent(modId)}/overview` as never),
+      });
+    }
+    for (const cell of pairedCells) {
+      if ((cell.plane ?? 'converge').trim().toLowerCase() === 'module') {
+        continue;
+      }
+      items.push({
+        id: `cell-${cell.logicalKey ?? cell.apiBaseUrl}`,
+        label: sanitizeDisplayText(cell.displayName),
+        subtitle: `${(cell.plane ?? 'converge').toUpperCase()} · ${cell.cellRegion}`,
+        group: 'Switch Cell',
+        keywords: `${cell.cellRegion} ${cell.plane ?? 'converge'}`,
+        onSelect: () => switchCell(cell.apiBaseUrl, queryClient),
+      });
+    }
+    return items;
+  }, [modulesForActiveCell, navItems, pairedCells, queryClient, router, switchCell]);
 
   return (
     <View style={[styles.shell, { backgroundColor: theme.bg }]}>
       <View
         style={[
           styles.header,
+          isWide ? styles.headerWide : styles.headerNarrow,
           {
             backgroundColor: theme.surface,
             borderBottomColor: theme.border,
@@ -65,7 +173,9 @@ export function TabsLayout() {
         ]}
       >
         <View style={styles.headerLeft}>
-          <Text style={[styles.brand, { color: theme.text }]}>{appName}</Text>
+          <Text style={[styles.brand, { color: theme.text }]} numberOfLines={1}>
+            {appName}
+          </Text>
           <CellSwitcher
             currentRegion={identity?.cellRegion ?? activeCell?.cellRegion ?? ''}
             currentDisplayName={identity?.cellDisplayName || activeCell?.displayName || undefined}
@@ -74,65 +184,80 @@ export function TabsLayout() {
             onPressPair={() => router.push('/pair')}
           />
         </View>
-        <View style={styles.headerRight}>
-          <PluginSlots slot="header.actions" />
-          {Platform.OS === 'web' ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Connect Phone"
-              onPress={() => setQrOpen(true)}
-              style={[styles.connectBtn, { borderColor: theme.border, backgroundColor: theme.surfaceAlt }]}
-            >
-              <Text style={[styles.connectBtnText, { color: theme.text }]}>Connect Phone</Text>
-            </Pressable>
-          ) : null}
-          {identity && isWide ? (
-            <Text style={[styles.identity, { color: theme.textMuted }]} numberOfLines={1}>
-              {identity.email || identity.id}
-            </Text>
-          ) : null}
-        </View>
+        {isWide ? (
+          <View style={styles.headerRight}>
+            <PluginSlots slot="header.actions" />
+            {Platform.OS === 'web' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Connect Phone"
+                onPress={() => setQrOpen(true)}
+                style={[styles.connectBtn, { borderColor: theme.border, backgroundColor: theme.surfaceAlt }]}
+              >
+                <Text style={[styles.connectBtnText, { color: theme.text }]}>Connect Phone</Text>
+              </Pressable>
+            ) : null}
+            {identity ? (
+              <Text style={[styles.identity, { color: theme.textMuted }]} numberOfLines={1}>
+                {identity.email || identity.id}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
       </View>
 
       {Platform.OS === 'web' ? (
-        <QrPairModal
-          open={qrOpen}
-          onClose={() => setQrOpen(false)}
-          defaultRegion={identity?.cellRegion || 'us'}
-          defaultDisplayName={identity?.cellDisplayName || ''}
-        />
+        <>
+          <QrPairModal
+            open={qrOpen}
+            onClose={() => setQrOpen(false)}
+            defaultRegion={identity?.cellRegion || 'us'}
+            defaultDisplayName={identity?.cellDisplayName || ''}
+          />
+          {isWide ? <CommandPalette items={paletteItems} /> : null}
+        </>
       ) : null}
 
       <View style={[styles.body, isWide ? styles.bodyWide : styles.bodyNarrow]}>
         {isWide ? (
           <View
-            accessibilityRole="tablist"
             style={[styles.rail, { backgroundColor: theme.surface, borderRightColor: theme.border }]}
           >
-            {navItems.map((item) => {
-              const active = pathname === item.match || pathname.startsWith(`${item.match}/`);
-              return (
-                <Pressable
-                  key={item.href}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => router.replace(item.href as never)}
-                  style={[
-                    styles.railItem,
-                    active ? { backgroundColor: theme.surfaceAlt } : undefined,
-                  ]}
-                >
-                  <Text
+            <View accessibilityRole="tablist" style={styles.railTabs}>
+              {navItems.map((item) => {
+                const active = isTabActive(pathname, item);
+                return (
+                  <Pressable
+                    key={item.href}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => router.replace(item.href as never)}
                     style={[
-                      styles.navText,
-                      { color: active ? theme.primary : theme.textMuted, fontWeight: active ? '700' : '500' },
+                      styles.railItem,
+                      active ? { backgroundColor: theme.surfaceAlt } : undefined,
                     ]}
                   >
-                    {item.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+                    <Text
+                      style={[
+                        styles.navText,
+                        { color: active ? theme.primary : theme.textMuted, fontWeight: active ? '700' : '500' },
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/p/core/doctor' as never)}
+              style={styles.railItem}
+            >
+              <Text style={[styles.navText, { color: theme.textMuted, fontSize: 12 }]}>
+                Connection Doctor
+              </Text>
+            </Pressable>
           </View>
         ) : null}
 
@@ -158,8 +283,8 @@ export function TabsLayout() {
             },
           ]}
         >
-          {navItems.map((item) => {
-            const active = pathname === item.match || pathname.startsWith(`${item.match}/`);
+          {mobileTabs.map((item) => {
+            const active = isTabActive(pathname, item);
             return (
               <Pressable
                 key={item.href}
@@ -169,6 +294,7 @@ export function TabsLayout() {
                 style={styles.tabItem}
               >
                 <Text
+                  numberOfLines={1}
                   style={[
                     styles.tabText,
                     { color: active ? theme.primary : theme.textMuted, fontWeight: active ? '700' : '500' },
@@ -192,21 +318,26 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
-    minHeight: 56,
-    paddingBottom: 10,
+    minHeight: 52,
+    paddingBottom: 8,
     borderBottomWidth: 1,
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
     zIndex: 40,
+  },
+  headerWide: {
+    flexWrap: 'wrap',
+  },
+  headerNarrow: {
+    flexWrap: 'nowrap',
   },
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    flexShrink: 1,
+    gap: 8,
+    flex: 1,
     minWidth: 0,
     zIndex: 40,
   },
@@ -218,9 +349,10 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   brand: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     letterSpacing: -0.3,
+    flexShrink: 0,
   },
   connectBtn: {
     borderWidth: 1,
@@ -255,6 +387,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     gap: 4,
   },
+  railTabs: {
+    gap: 4,
+  },
   railItem: {
     minHeight: 40,
     borderRadius: 8,
@@ -270,21 +405,22 @@ const styles = StyleSheet.create({
     minHeight: 0,
   },
   bannerWrap: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingHorizontal: 12,
+    paddingTop: 6,
   },
   tabBar: {
     borderTopWidth: 1,
     flexDirection: 'row',
-    paddingTop: 6,
+    paddingTop: 4,
   },
   tabItem: {
     flex: 1,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 2,
   },
   tabText: {
-    fontSize: 12,
+    fontSize: 11,
   },
 });
