@@ -6,6 +6,8 @@ export * from './utils/diagnostic-brief';
 export * from './components/ArchiveMatrix';
 export * from './components/DiffViewer';
 export * from './components/EscalateRunDialog';
+export * from './components/ExplainAutoMergeCard';
+export * from './components/ReadinessCard';
 export * from './components/SaveRuleDialog';
 export * from './components/VisualComparator';
 export { default as InboxScreen } from './screens/InboxScreen';
