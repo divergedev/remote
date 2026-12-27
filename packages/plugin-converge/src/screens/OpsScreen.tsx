@@ -16,6 +16,7 @@ import {
 } from '../api/queries';
 import { SlideToConfirm } from '@divergedev/remote-core';
 import { useTheme } from '@divergedev/remote-core';
+import { ComplianceProofCard } from '../components/ComplianceProofCard';
 import { FailureMemoryCard } from '../components/FailureMemoryCard';
 import { WorkOrderForm } from '../components/WorkOrderForm';
 
@@ -241,6 +242,7 @@ export default function OpsScreen() {
       </View>
 
       <FailureMemoryCard />
+      <ComplianceProofCard />
 
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <Text style={[styles.sectionTitle, { color: theme.text }]}>Explain Authorization</Text>
