@@ -56,17 +56,37 @@ export function resolvePushTargetRoute(
   payload: ZeroPiiPushPayload,
   pairedCells: CellConfig[],
 ): PushRouteResult {
-  const targetRegion = payload.cell_id.trim().toLowerCase();
-  const matches = pairedCells.filter(
-    (c) => c.cellRegion.trim().toLowerCase() === targetRegion,
+  const targetId = payload.cell_id.trim().toLowerCase();
+  const convergeCells = pairedCells.filter(
+    (c) => (c.plane ?? 'converge').trim().toLowerCase() === 'converge',
   );
-  if (matches.length === 0) {
-    return { ok: false, error: `No paired cell matches region "${payload.cell_id}".` };
+
+  const idMatches = convergeCells.filter(
+    (c) => c.cellId?.trim().toLowerCase() === targetId,
+  );
+  let matchedCell: CellConfig | undefined;
+  if (idMatches.length === 1) {
+    matchedCell = idMatches[0];
+  } else if (idMatches.length > 1) {
+    return {
+      ok: false,
+      error: `Ambiguous cell_id "${payload.cell_id}": multiple paired Converge cells match.`,
+    };
+  } else {
+    const regionMatches = convergeCells.filter(
+      (c) => c.cellRegion.trim().toLowerCase() === targetId,
+    );
+    if (regionMatches.length === 0) {
+      return { ok: false, error: `No paired Converge cell matches "${payload.cell_id}".` };
+    }
+    if (regionMatches.length > 1) {
+      return {
+        ok: false,
+        error: `Ambiguous region "${payload.cell_id}": multiple paired Converge cells match.`,
+      };
+    }
+    matchedCell = regionMatches[0];
   }
-  if (matches.length > 1) {
-    return { ok: false, error: `Ambiguous region "${payload.cell_id}": multiple paired cells match.` };
-  }
-  const matchedCell = matches[0];
 
   const encodedId = encodeURIComponent(payload.target_id);
   switch (payload.kind) {

@@ -9,6 +9,8 @@ import {
   createConvergeTransport,
   decodeAllowedAttachmentBytes,
   parseConvergeError,
+  type CellConfig,
+  type ConfirmationUrlOptions,
 } from '@divergedev/remote-core';
 import {
   AutonomyTier,
@@ -44,32 +46,50 @@ export function formatTimestamp(ts?: Timestamp): string {
   return new Date(ms).toISOString().replace('T', ' ').slice(0, 19) + 'Z';
 }
 
+function confirmationOptsForCell(cell: CellConfig | null | undefined): ConfirmationUrlOptions {
+  const webOrigin =
+    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : undefined;
+  return {
+    allowedOrigin: cell?.webBaseUrl || webOrigin,
+    plane: 'converge',
+    allowInsecureLoopback: typeof window !== 'undefined' && window.location?.protocol === 'http:',
+  };
+}
+
 export function useConvergeClient(): Client<typeof ConvergeService> | null {
   const cell = useSessionStore((s) => s.getActiveCellForPlane('converge'));
+  const demoMode = useSessionStore((s) => s.demoMode);
   const setLastError = useSessionStore((s) => s.setLastError);
 
   return useMemo(() => {
+    if (demoMode) {
+      return null;
+    }
     if (Platform.OS !== 'web' && !cell) {
       return null;
     }
+    const confirmOpts = confirmationOptsForCell(cell);
     const transport = createConvergeTransport(cell, {
       onUnauthorized: () => {
         setLastError({
-          ...parseConvergeError(new Error('UNAUTHENTICATED: Your session has expired.')),
+          ...parseConvergeError(new Error('UNAUTHENTICATED: Your session has expired.'), confirmOpts),
           cellUrl: cell?.apiBaseUrl,
           plane: 'converge',
         });
       },
       onRedirectBlocked: () => {
         setLastError({
-          ...parseConvergeError(new Error('REDIRECT_BLOCKED: Unexpected redirect from API endpoint.')),
+          ...parseConvergeError(
+            new Error('REDIRECT_BLOCKED: Unexpected redirect from API endpoint.'),
+            confirmOpts,
+          ),
           cellUrl: cell?.apiBaseUrl,
           plane: 'converge',
         });
       },
     });
     return createClient(ConvergeService, transport);
-  }, [cell, setLastError]);
+  }, [cell, demoMode, setLastError]);
 }
 
 function useCellQueryKeyPrefix(): [string, number] {
@@ -85,6 +105,7 @@ export function useCallerIdentity() {
   const prefix = useCellQueryKeyPrefix();
   const setPrincipalId = useSessionStore((s) => s.setPrincipalId);
   const setLastError = useSessionStore((s) => s.setLastError);
+  const clearErrorForKey = useSessionStore((s) => s.clearErrorForKey);
 
   return useQuery({
     queryKey: ['identity', ...prefix],
@@ -99,9 +120,7 @@ export function useCallerIdentity() {
         const curConvergeUrl = cur.getActiveCellForPlane('converge')?.apiBaseUrl ?? null;
         if (curConvergeUrl === expectedCellUrl && cur.sessionEpoch === expectedEpoch) {
           setPrincipalId(res.identity?.id ?? null, expectedCellUrl, expectedEpoch);
-          if (!cur.lastError || (cur.lastError.plane ?? 'converge') === 'converge') {
-            setLastError(null);
-          }
+          clearErrorForKey(curConvergeUrl ?? 'converge');
         }
         return res.identity ?? null;
       } catch (err) {
@@ -109,7 +128,7 @@ export function useCallerIdentity() {
         const curConvergeUrl = cur.getActiveCellForPlane('converge')?.apiBaseUrl ?? null;
         if (curConvergeUrl === expectedCellUrl && cur.sessionEpoch === expectedEpoch) {
           setLastError({
-            ...parseConvergeError(err),
+            ...parseConvergeError(err, confirmationOptsForCell(cur.getActiveCellForPlane('converge'))),
             cellUrl: expectedCellUrl ?? undefined,
             plane: 'converge',
           });
@@ -305,9 +324,11 @@ export function useConnectedOAuth() {
 }
 
 function useReportMutationError() {
-  const cellUrl = useSessionStore((s) => s.getActiveCellForPlane('converge')?.apiBaseUrl);
+  const cell = useSessionStore((s) => s.getActiveCellForPlane('converge'));
+  const cellUrl = cell?.apiBaseUrl;
   const setLastError = useSessionStore((s) => s.setLastError);
-  return (err: unknown) => setLastError({ ...parseConvergeError(err), cellUrl, plane: 'converge' });
+  return (err: unknown) =>
+    setLastError({ ...parseConvergeError(err, confirmationOptsForCell(cell)), cellUrl, plane: 'converge' });
 }
 
 export function useSetControlFlags() {

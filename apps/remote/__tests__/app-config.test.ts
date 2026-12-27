@@ -25,6 +25,14 @@ describe('buildExpoConfig', () => {
     expect(cfg.updates).toBeUndefined();
 
     expect(findPlugin(cfg.plugins, 'expo-updates')).toBeUndefined();
+    expect(findPlugin(cfg.plugins, '@divergedev/remote-mdm-config')).toBe('@divergedev/remote-mdm-config');
+    expect(findPlugin(cfg.plugins, 'expo-build-properties')).toEqual([
+      'expo-build-properties',
+      {
+        ios: { deploymentTarget: '17.4' },
+        android: { minSdkVersion: 31 },
+      },
+    ]);
     expect(findPlugin(cfg.plugins, 'expo-secure-store')).toEqual([
       'expo-secure-store',
       { configureAndroidBackup: false },
@@ -65,7 +73,10 @@ describe('buildExpoConfig', () => {
     expect(cfg.slug).toBe('example-remote');
     expect(cfg.scheme).toBe('example-remote');
     expect(cfg.ios?.bundleIdentifier).toBe('com.example.remote');
-    expect(cfg.ios?.associatedDomains).toEqual(['applinks:events.example.com']);
+    expect(cfg.ios?.associatedDomains).toEqual([
+      'applinks:events.example.com',
+      'webcredentials:events.example.com',
+    ]);
     expect(cfg.android?.package).toBe('com.example.remote.app');
     expect(cfg.android?.googleServicesFile).toBe('./google-services.json');
     expect(cfg.android?.intentFilters).toEqual([

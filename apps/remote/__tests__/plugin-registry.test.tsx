@@ -100,4 +100,44 @@ describe('PluginRegistry & compile-time plugin host', () => {
     expect(screen.getByText('Route not found')).toBeTruthy();
     expect(screen.getByText('LinkedRun:wf-99')).toBeTruthy();
   });
+
+  it('returns null instead of throwing URIError for malformed percent-encoding in route params', () => {
+    const SamplePlugin: RemotePlugin = {
+      id: 'sample',
+      name: 'Sample',
+      routes: [{ pattern: 'items/:itemId', component: () => null }],
+    };
+    const registry = createPluginRegistry([SamplePlugin]);
+    expect(registry.matchRoute('sample', 'items/%E0%A4%A')).toBeNull();
+  });
+
+  it('isolates throwing slot entries via SlotErrorBoundary without crashing siblings', async () => {
+    const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const ThrowingComp = () => {
+      throw new Error('slot crash');
+    };
+    const SamplePlugin: RemotePlugin = {
+      id: 'sample',
+      name: 'Sample',
+      slots: [
+        { id: 'bad-slot', slot: 'ops.sections', order: 1, component: ThrowingComp },
+        {
+          id: 'good-slot',
+          slot: 'ops.sections',
+          order: 2,
+          component: () => <Text>HealthySlot</Text>,
+        },
+      ],
+    };
+
+    await render(
+      <RemoteAppProvider appName="Test Remote" plugins={[SamplePlugin]}>
+        <PluginSlots slot="ops.sections" />
+      </RemoteAppProvider>,
+    );
+
+    expect(screen.getByText('Section unavailable (bad-slot).')).toBeTruthy();
+    expect(screen.getByText('HealthySlot')).toBeTruthy();
+    consoleSpy.mockRestore();
+  });
 });

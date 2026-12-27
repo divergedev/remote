@@ -45,7 +45,8 @@ describe('CellSwitcher', () => {
         onPressPair={jest.fn()}
       />,
     );
-    expect(single.getByText('Region: US (dev)')).toBeTruthy();
+    expect(single.getByText('US (dev)')).toBeTruthy();
+    expect(single.getByLabelText('Region: US (dev)')).toBeTruthy();
 
     const multi = await render(
       <CellSwitcher

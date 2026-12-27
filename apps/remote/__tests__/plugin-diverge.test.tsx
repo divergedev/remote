@@ -342,6 +342,7 @@ describe('multi-plane discovery & session store', () => {
         oidcEnabled: true,
         issuerUrl: 'https://id.example.com',
         cliClientId: 'diverge-cli-public',
+        cellRegion: 'us',
         scopes: ['openid', 'profile', 'email'],
       },
       'https://diverge.example.com',
@@ -354,8 +355,20 @@ describe('multi-plane discovery & session store', () => {
     expect(() =>
       validateAuthDiscovery(
         {
+          oidcEnabled: true,
+          issuerUrl: 'https://id.example.com',
+          cliClientId: 'diverge-cli-public',
+        },
+        'https://diverge.example.com',
+      ),
+    ).toThrow(/cellRegion/);
+
+    expect(() =>
+      validateAuthDiscovery(
+        {
           issuer: 'https://id.example.com',
           cliClientId: 'should-not-fallback-for-converge',
+          cellRegion: 'us',
         },
         'https://converge.example.com',
       ),
@@ -646,7 +659,9 @@ describe('DivergeHubScreen & cross-plane run slot', () => {
     expect(screen.getByText('DIVERGE SANDBOXES & PREVIEWS')).toBeTruthy();
 
     // SlideToConfirm guards DeleteEnvironment
-    await fireEvent.press(screen.getByLabelText('Delete: delete env-mr-42'));
+    await fireEvent(screen.getByLabelText('Delete: delete env-mr-42'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'activate' },
+    });
     expect(deleteEnvAsync).toHaveBeenCalledWith({ namespace: 'team-alpha', name: 'env-mr-42' });
 
     await fireEvent.press(screen.getByLabelText('Inspect env-mr-42'));

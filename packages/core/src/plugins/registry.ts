@@ -18,7 +18,7 @@ function matchPattern(pattern: string, path: string): Record<string, string> | n
   const normPath = normalizeRoutePath(path);
 
   if (!normPattern && !normPath) {
-    return {};
+    return Object.create(null) as Record<string, string>;
   }
 
   const patternParts = normPattern ? normPattern.split('/') : [];
@@ -28,7 +28,7 @@ function matchPattern(pattern: string, path: string): Record<string, string> | n
     return null;
   }
 
-  const params: Record<string, string> = {};
+  const params: Record<string, string> = Object.create(null);
   for (let i = 0; i < patternParts.length; i++) {
     const seg = patternParts[i];
     const actual = pathParts[i];
@@ -37,7 +37,11 @@ function matchPattern(pattern: string, path: string): Record<string, string> | n
       if (!key || !actual) {
         return null;
       }
-      params[key] = decodeURIComponent(actual);
+      try {
+        params[key] = decodeURIComponent(actual);
+      } catch {
+        return null;
+      }
       continue;
     }
     if (seg !== actual) {

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   PanResponder,
   Platform,
@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { useTheme } from '../theme/tokens';
+import { ZERO_PHI_TEXT_INPUT_PROPS } from '../utils/dlp-guard';
 
 export interface SlideToConfirmProps {
   label: string;
@@ -22,6 +23,8 @@ export interface SlideToConfirmProps {
 }
 
 const THUMB_SIZE = 44;
+const WEB_ARM_TIMEOUT_MS = 8_000;
+const WEB_ARM_COOLDOWN_MS = 350;
 
 async function triggerHaptic(): Promise<void> {
   if (Platform.OS === 'web') {
@@ -49,19 +52,102 @@ export function SlideToConfirm({
   const [reason, setReason] = useState('');
   const [trackWidth, setTrackWidth] = useState(260);
   const [offsetX, setOffsetX] = useState(0);
+  const [webArmed, setWebArmed] = useState(false);
+  const armTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const armedAtRef = useRef<number>(0);
+  const confirmInFlightRef = useRef(false);
+  const onConfirmRef = useRef(onConfirm);
+  onConfirmRef.current = onConfirm;
   const maxSlide = Math.max(trackWidth - THUMB_SIZE - 8, 1);
 
   const reasonMissing = requireReason && reason.trim().length === 0;
   const isBlocked = disabled || busy || reasonMissing;
 
-  const fireConfirm = () => {
+  const clearArmTimer = () => {
+    if (armTimerRef.current !== null) {
+      clearTimeout(armTimerRef.current);
+      armTimerRef.current = null;
+    }
+  };
+
+  const resetWebArm = () => {
+    clearArmTimer();
+    armedAtRef.current = 0;
+    setWebArmed(false);
+  };
+
+  useEffect(() => {
     if (isBlocked) {
+      resetWebArm();
+    }
+    return () => {
+      clearArmTimer();
+    };
+  }, [isBlocked]);
+
+  useEffect(() => {
+    resetWebArm();
+  }, [label, confirmLabel]);
+
+  useEffect(() => {
+    if (
+      Platform.OS !== 'web' ||
+      !webArmed ||
+      typeof window === 'undefined' ||
+      typeof window.addEventListener !== 'function'
+    ) {
       return;
     }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        resetWebArm();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener?.('keydown', onKeyDown);
+    };
+  }, [webArmed]);
+
+  const fireConfirm = () => {
+    if (isBlocked || confirmInFlightRef.current) {
+      return;
+    }
+    confirmInFlightRef.current = true;
+    resetWebArm();
     void triggerHaptic();
     const submitted = reason.trim();
     setOffsetX(0);
-    void onConfirm(submitted);
+    void (async () => {
+      try {
+        await onConfirmRef.current(submitted);
+      } catch {
+        // Error surfacing is handled by the caller; always release confirmInFlightRef.
+      } finally {
+        confirmInFlightRef.current = false;
+      }
+    })();
+  };
+
+  const handleWebPress = () => {
+    if (isBlocked) {
+      return;
+    }
+    if (!webArmed) {
+      armedAtRef.current = Date.now();
+      setWebArmed(true);
+      clearArmTimer();
+      armTimerRef.current = setTimeout(() => {
+        armTimerRef.current = null;
+        armedAtRef.current = 0;
+        setWebArmed(false);
+      }, WEB_ARM_TIMEOUT_MS);
+      return;
+    }
+    if (Date.now() - armedAtRef.current < WEB_ARM_COOLDOWN_MS) {
+      return;
+    }
+    fireConfirm();
   };
 
   const latestRef = useRef({ isBlocked, maxSlide, fireConfirm });
@@ -98,6 +184,7 @@ export function SlideToConfirm({
     <View style={styles.wrap}>
       {requireReason ? (
         <TextInput
+          {...ZERO_PHI_TEXT_INPUT_PROPS}
           value={reason}
           onChangeText={setReason}
           placeholder={reasonPlaceholder}
@@ -115,60 +202,92 @@ export function SlideToConfirm({
         />
       ) : null}
 
-      <View
-        onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
-        style={[
-          styles.track,
-          {
-            backgroundColor: bg,
-            borderColor: isBlocked ? theme.border : accent,
-            opacity: isBlocked ? 0.55 : 1,
-          },
-        ]}
-      >
-        {Platform.OS === 'web' ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${confirmLabel}: ${label}`}
-            accessibilityState={{ disabled: isBlocked, busy }}
-            disabled={isBlocked}
-            onPress={fireConfirm}
-            style={[styles.webBtn, { backgroundColor: isBlocked ? theme.border : accent }]}
-          >
-            <Text style={[styles.webBtnText, { color: isBlocked ? theme.textMuted : '#ffffff' }]}>
-              {busy ? 'Working...' : `${confirmLabel}: ${label}`}
-            </Text>
-          </Pressable>
-        ) : (
-          <>
-            <Text style={[styles.trackLabel, { color: fg }]} numberOfLines={1}>
-              {busy ? 'Working...' : `Slide to ${label}`}
-            </Text>
-            <View
-              {...panResponder.panHandlers}
-              style={[
-                styles.thumb,
-                {
-                  backgroundColor: accent,
-                  transform: [{ translateX: offsetX }],
-                },
-              ]}
-            >
-              <Text style={styles.thumbGlyph}>{'>>'}</Text>
-            </View>
+      {Platform.OS === 'web' ? (
+        <View style={styles.webWrap}>
+          <View style={styles.webRow}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${confirmLabel}: ${label}`}
+              accessibilityLabel={
+                webArmed ? `Press again to confirm: ${label}` : `${confirmLabel}: ${label}`
+              }
               accessibilityState={{ disabled: isBlocked, busy }}
               disabled={isBlocked}
-              onPress={fireConfirm}
-              style={styles.a11yAction}
+              onPress={handleWebPress}
+              style={[
+                styles.webBtn,
+                { backgroundColor: isBlocked ? theme.border : accent },
+              ]}
             >
-              <Text style={styles.a11yHidden}>{confirmLabel}</Text>
+              <Text style={[styles.webBtnText, { color: isBlocked ? theme.textMuted : '#ffffff' }]}>
+                {busy
+                  ? 'Working...'
+                  : webArmed
+                    ? `Press again to confirm: ${label}`
+                    : `${confirmLabel}: ${label}`}
+              </Text>
             </Pressable>
-          </>
-        )}
-      </View>
+            {webArmed ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Cancel: ${label}`}
+                onPress={resetWebArm}
+                style={[
+                  styles.webCancelBtn,
+                  { borderColor: theme.border, backgroundColor: theme.surface },
+                ]}
+              >
+                <Text style={[styles.webCancelText, { color: theme.text }]}>Cancel</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {webArmed ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[styles.webLiveHint, { color: theme.textMuted }]}
+            >
+              Confirmation armed for {label}. Press again to confirm or press Escape to cancel.
+            </Text>
+          ) : null}
+        </View>
+      ) : (
+        <View
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={`${confirmLabel}: ${label}`}
+          accessibilityState={{ disabled: isBlocked, busy }}
+          accessibilityActions={[{ name: 'activate', label: confirmLabel }]}
+          onAccessibilityAction={(e) => {
+            if (e.nativeEvent.actionName === 'activate') {
+              fireConfirm();
+            }
+          }}
+          onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
+          style={[
+            styles.track,
+            {
+              backgroundColor: bg,
+              borderColor: isBlocked ? theme.border : accent,
+              opacity: isBlocked ? 0.55 : 1,
+            },
+          ]}
+        >
+          <Text style={[styles.trackLabel, { color: fg }]} numberOfLines={1}>
+            {busy ? 'Working...' : `Slide to ${label}`}
+          </Text>
+          <View
+            {...panResponder.panHandlers}
+            style={[
+              styles.thumb,
+              {
+                backgroundColor: accent,
+                transform: [{ translateX: offsetX }],
+              },
+            ]}
+          >
+            <Text style={styles.thumbGlyph}>{'>>'}</Text>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
@@ -213,25 +332,41 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontSize: 14,
   },
+  webWrap: {
+    gap: 4,
+  },
+  webRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
   webBtn: {
+    alignSelf: 'flex-start',
+    minWidth: 180,
     height: 44,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 18,
   },
+  webLiveHint: {
+    fontSize: 12,
+  },
   webBtnText: {
     fontSize: 14,
     fontWeight: '700',
   },
-  a11yAction: {
-    position: 'absolute',
-    right: 8,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
+  webCancelBtn: {
+    height: 44,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
   },
-  a11yHidden: {
-    fontSize: 11,
-    opacity: 0.01,
+  webCancelText: {
+    fontSize: 13,
+    fontWeight: '600',
   },
 });

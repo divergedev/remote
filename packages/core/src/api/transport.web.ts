@@ -15,6 +15,8 @@ export function createRemoteTransport(cell: CellConfig | null, _callbacks?: Tran
       globalThis.fetch(input, {
         ...init,
         credentials: 'same-origin',
+        redirect: 'error',
+        cache: 'no-store',
       }),
   });
 }

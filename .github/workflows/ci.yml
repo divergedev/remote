@@ -49,3 +49,51 @@ jobs:
         run: |
           node scripts/verify-web-e2e.mjs apps/remote/dist-web chromium
           node scripts/verify-web-e2e.mjs apps/remote/dist-web webkit
+      - name: Verify OpenAPI parity, Option B1 guardrails, CLI conformance, Mode A edge & SBOM parser tests
+        run: |
+          node scripts/verify-openapi-parity.mjs
+          node scripts/verify-option-b1-guardrails.mjs
+          node --test packages/module-cli/test/cli.test.mjs deploy/mode-a-callback/edge-worker.test.mjs scripts/generate-sbom.test.mjs
+      - name: Generate and verify multi-ecosystem SBOM (zero strong-copyleft licenses)
+        run: node scripts/generate-sbom.mjs --check --out dist/sbom.cdx.json --notices dist/THIRD_PARTY_NOTICES.md
+      - name: Upload SBOM and third-party notices artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: trust-pack-sbom
+          path: |
+            dist/sbom.cdx.json
+            dist/THIRD_PARTY_NOTICES.md
+
+  go-sdk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - name: Test Go SDK with race detector
+        run: cd sdk/go && go test -race -v ./... && go vet ./...
+      - name: Verify OpenAPI Go codegen round-trip (oapi-codegen)
+        run: |
+          mkdir -p /tmp/oapi-go-check
+          go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.2 \
+            -generate types -package contractgen \
+            contracts/remote-module-v1alpha1.openapi.yaml > /tmp/oapi-go-check/types.gen.go
+          printf 'module oapi-go-check\n\ngo 1.24\n' > /tmp/oapi-go-check/go.mod
+          (cd /tmp/oapi-go-check && go mod tidy && go build ./...)
+
+  python-sdk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v5
+      - name: Test Python SDK
+        run: cd sdk/python && uv sync --dev && uv run pytest -v
+      - name: Verify OpenAPI Python Pydantic v2 codegen round-trip
+        run: |
+          uvx --from 'datamodel-code-generator>=0.26,<1.0' datamodel-code-generator \
+            --input contracts/remote-module-v1alpha1.openapi.yaml \
+            --input-file-type openapi \
+            --output-model-type pydantic_v2.BaseModel \
+            --output /tmp/openapi_models.py
+          cd sdk/python && uv run python -c "import importlib.util, sys; s=importlib.util.spec_from_file_location('openapi_models','/tmp/openapi_models.py'); m=importlib.util.module_from_spec(s); sys.modules[s.name]=m; s.loader.exec_module(m); print('OpenAPI Pydantic v2 models OK')"

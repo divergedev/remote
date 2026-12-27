@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<managedAppConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <version>3</version>
+  <bundleId>io.divergedev.remote</bundleId>
+  <dict>
+    <string keyName="configUrl">
+      <defaultValue></defaultValue>
+    </string>
+    <string keyName="ed25519PublicKeysJson">
+      <defaultValue>[]</defaultValue>
+    </string>
+    <boolean keyName="lockOrgConfig">
+      <defaultValue>
+        <value>false</value>
+      </defaultValue>
+    </boolean>
+    <boolean keyName="requireFipsNativeCrypto">
+      <defaultValue>
+        <value>false</value>
+      </defaultValue>
+    </boolean>
+    <boolean keyName="requireBiometricUnlock">
+      <defaultValue>
+        <value>false</value>
+      </defaultValue>
+    </boolean>
+    <boolean keyName="disableClipboard">
+      <defaultValue>
+        <value>false</value>
+      </defaultValue>
+    </boolean>
+    <boolean keyName="disableExternalLinks">
+      <defaultValue>
+        <value>false</value>
+      </defaultValue>
+    </boolean>
+    <string keyName="allowedModuleOriginsJson">
+      <defaultValue></defaultValue>
+    </string>
+    <string keyName="maxContextScopesJson">
+      <defaultValue></defaultValue>
+    </string>
+    <integer keyName="maxDataTier">
+      <defaultValue>
+        <value>3</value>
+      </defaultValue>
+    </integer>
+  </dict>
+  <presentation defaultLocale="en-US">
+    <text lang="en-US">Diverge Remote Enterprise MDM Configuration (compact signed configUrl + keyset)</text>
+    <field keyName="configUrl" type="input">
+      <label><language value="en-US">Signed Org Config URL (HTTPS)</language></label>
+      <description><language value="en-US">HTTPS endpoint serving a signed remote.org-config.v3 Ed25519 envelope.</language></description>
+    </field>
+    <field keyName="ed25519PublicKeysJson" type="input">
+      <label><language value="en-US">Pinned Ed25519 Public Keys (JSON array)</language></label>
+      <description><language value="en-US">[{"kid":"org-2026-q4","pub":"&lt;base64url-32-bytes&gt;","notAfter":"2027-06-01T00:00:00Z"}]</language></description>
+    </field>
+    <field keyName="lockOrgConfig" type="checkbox">
+      <label><language value="en-US">Lock Org Configuration (disable manual QR/paste)</language></label>
+    </field>
+    <field keyName="requireFipsNativeCrypto" type="checkbox">
+      <label><language value="en-US">Require Native Ed25519 Verification (CryptoKit / JCA)</language></label>
+    </field>
+    <field keyName="requireBiometricUnlock" type="checkbox">
+      <label><language value="en-US">Require Biometric Unlock (fail closed if unenrolled)</language></label>
+    </field>
+    <field keyName="disableClipboard" type="checkbox">
+      <label><language value="en-US">Disable Copy to Clipboard</language></label>
+    </field>
+    <field keyName="disableExternalLinks" type="checkbox">
+      <label><language value="en-US">Disable External HTTPS Links</language></label>
+    </field>
+    <field keyName="allowedModuleOriginsJson" type="input">
+      <label><language value="en-US">Allowed Module Origins Ceiling (JSON array)</language></label>
+      <description><language value="en-US">Empty = unset (no additional ceiling); "[]" = explicit deny-all.</language></description>
+    </field>
+    <field keyName="maxContextScopesJson" type="input">
+      <label><language value="en-US">Max SlotContext Scopes (JSON array: repo_path, branch)</language></label>
+      <description><language value="en-US">Empty = unset (no additional ceiling); "[]" = explicit deny-all.</language></description>
+    </field>
+    <field keyName="maxDataTier" type="input">
+      <label><language value="en-US">Max Module Data Tier (0..3)</language></label>
+    </field>
+  </presentation>
+</managedAppConfiguration>

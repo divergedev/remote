@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<restrictions xmlns:android="http://schemas.android.com/apk/res/android">
+  <restriction
+    android:key="configUrl"
+    android:title="Signed Org Config URL (HTTPS)"
+    android:description="HTTPS URL serving a signed remote.org-config.v3 Ed25519 envelope."
+    android:restrictionType="string" />
+  <restriction
+    android:key="ed25519PublicKeysJson"
+    android:title="Pinned Ed25519 Public Keys (JSON array)"
+    android:description="Array of {kid, pub, notAfter?} entries pinned for envelope verification."
+    android:restrictionType="string"
+    android:defaultValue="[]" />
+  <restriction
+    android:key="lockOrgConfig"
+    android:title="Lock Org Configuration"
+    android:description="Disables manual QR/paste pairing and offline Demo Mode."
+    android:restrictionType="bool"
+    android:defaultValue="false" />
+  <restriction
+    android:key="requireFipsNativeCrypto"
+    android:title="Require Native Ed25519 Verification"
+    android:description="Requires native platform Ed25519 verification; fails closed if unavailable."
+    android:restrictionType="bool"
+    android:defaultValue="false" />
+  <restriction
+    android:key="requireBiometricUnlock"
+    android:title="Require Biometric Unlock"
+    android:description="Keeps session locked when device lacks hardware biometrics or enrollment."
+    android:restrictionType="bool"
+    android:defaultValue="false" />
+  <restriction
+    android:key="disableClipboard"
+    android:title="Disable Copy to Clipboard"
+    android:restrictionType="bool"
+    android:defaultValue="false" />
+  <restriction
+    android:key="disableExternalLinks"
+    android:title="Disable External HTTPS Links"
+    android:restrictionType="bool"
+    android:defaultValue="false" />
+  <restriction
+    android:key="allowedModuleOriginsJson"
+    android:title="Allowed Module Origins Ceiling (JSON array)"
+    android:description="Empty = unset (no additional ceiling); [] = explicit deny-all."
+    android:restrictionType="string"
+    android:defaultValue="" />
+  <restriction
+    android:key="maxContextScopesJson"
+    android:title="Max SlotContext Scopes (JSON array)"
+    android:description="Empty = unset (no additional ceiling); [] = explicit deny-all."
+    android:restrictionType="string"
+    android:defaultValue="" />
+  <restriction
+    android:key="maxDataTier"
+    android:title="Max Module Data Tier (0..3)"
+    android:restrictionType="integer"
+    android:defaultValue="3" />
+</restrictions>

@@ -10,10 +10,11 @@
   "scripts": {
     "gen:protos": "node scripts/gen-protos.mjs",
     "gen:protos:remote": "node scripts/gen-protos.mjs --remote",
-    "typecheck": "npm run typecheck --workspace=@divergedev/remote-core && npm run typecheck --workspace=@divergedev/remote-plugin-converge && npm run typecheck --workspace=@divergedev/remote-plugin-diverge && npm run typecheck --workspace=@divergedev/remote-plugin-candela && npm run typecheck --workspace=@divergedev/remote",
+    "typecheck": "npm run typecheck --workspace=@divergedev/remote-mdm-config && npm run typecheck --workspace=@divergedev/remote-core && npm run typecheck --workspace=@divergedev/remote-plugin-converge && npm run typecheck --workspace=@divergedev/remote-plugin-diverge && npm run typecheck --workspace=@divergedev/remote-plugin-modules && npm run typecheck --workspace=@divergedev/remote-plugin-candela && npm run typecheck --workspace=@divergedev/remote-shell && npm run typecheck --workspace=@divergedev/remote",
     "test": "npm test --workspace=@divergedev/remote",
     "test:properties": "npm run test:properties --workspace=@divergedev/remote",
-    "build:web": "npm run build:web --workspace=@divergedev/remote",
+    "verify:routes": "node packages/shell/bin/verify-routes.mjs apps/remote",
+    "build:web": "npm run verify:routes && npm run build:web --workspace=@divergedev/remote",
     "package:web": "node scripts/package-web-tarball.mjs apps/remote/dist-web 0.1.0",
     "web:e2e": "node scripts/verify-web-e2e.mjs apps/remote/dist-web chromium && node scripts/verify-web-e2e.mjs apps/remote/dist-web webkit",
     "check": "npm run typecheck && npm test && npm run test:properties && npm run build:web"
@@ -25,6 +26,7 @@
     "@tanstack/react-query": "^5.101.2",
     "expo": "~57.0.2",
     "expo-auth-session": "^57.0.2",
+    "expo-build-properties": "~57.0.24",
     "expo-camera": "~57.0.0",
     "expo-constants": "~57.0.3",
     "expo-crypto": "^57.0.0",

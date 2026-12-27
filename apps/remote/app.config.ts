@@ -51,6 +51,7 @@ export function buildExpoConfig(
     'io.divergedev.remote',
   );
   const associatedDomain = readEnv(env, [
+    'REMOTE_MODE_A_CALLBACK_HOST',
     'REMOTE_ASSOCIATED_DOMAIN',
     'CONVERGE_ASSOCIATED_DOMAIN',
   ]);
@@ -60,7 +61,9 @@ export function buildExpoConfig(
   ]);
   const iosApsEnvironment = readIosApsEnvironment(env);
 
-  const associatedDomains = associatedDomain ? [`applinks:${associatedDomain}`] : undefined;
+  const associatedDomains = associatedDomain
+    ? [`applinks:${associatedDomain}`, `webcredentials:${associatedDomain}`]
+    : undefined;
   const intentFilters = associatedDomain
     ? [
         {
@@ -105,6 +108,14 @@ export function buildExpoConfig(
     },
     plugins: [
       'expo-router',
+      '@divergedev/remote-mdm-config',
+      [
+        'expo-build-properties',
+        {
+          ios: { deploymentTarget: '17.4' },
+          android: { minSdkVersion: 31 },
+        },
+      ],
       ['expo-secure-store', { configureAndroidBackup: false }],
       [
         'expo-camera',

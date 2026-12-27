@@ -24,6 +24,7 @@ export interface PluginTab {
   label: string;
   href: string;
   match: string;
+  matchPrefixes?: string[];
   order: number;
   isVisible?: (ctx: PluginVisibilityContext) => boolean;
 }

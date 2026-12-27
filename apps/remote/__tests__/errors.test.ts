@@ -1,5 +1,9 @@
 import { Code, ConnectError } from '@connectrpc/connect';
-import { parseConvergeError } from '@divergedev/remote-core/api/errors';
+import {
+  extractConfirmationUrl,
+  isTrustedConfirmationUrl,
+  parseConvergeError,
+} from '@divergedev/remote-core/api/errors';
 
 describe('parseConvergeError', () => {
   it('classifies all 9 operational error modes', () => {
@@ -11,6 +15,7 @@ describe('parseConvergeError', () => {
 
     const human = parseConvergeError(
       new ConnectError('HUMAN_CONFIRMATION_REQUIRED: web required (confirm at: https://studio.example.com/ui/ops)', Code.PermissionDenied),
+      { allowedOrigin: 'https://studio.example.com', plane: 'converge' },
     );
     expect(human.kind).toBe('HUMAN_CONFIRMATION_REQUIRED');
     expect(human.confirmationUrl).toBe('https://studio.example.com/ui/ops');
@@ -30,10 +35,49 @@ describe('parseConvergeError', () => {
     expect(parseConvergeError(new ConnectError('boom', Code.Internal)).kind).toBe('INTERNAL');
   });
 
-  it('drops unsafe confirmation URLs', () => {
-    const parsed = parseConvergeError(
+  it('drops unsafe, untrusted-origin, non-HTTPS, and module confirmation URLs', () => {
+    const js = parseConvergeError(
       new ConnectError('HUMAN_CONFIRMATION_REQUIRED (confirm at: javascript:alert(1))', Code.PermissionDenied),
     );
-    expect(parsed.confirmationUrl).toBeUndefined();
+    expect(js.confirmationUrl).toBeUndefined();
+
+    expect(
+      extractConfirmationUrl('err (confirm at: https://evil.example.com/phish)', {
+        allowedOrigin: 'https://studio.example.com',
+      }),
+    ).toBeUndefined();
+
+    expect(
+      extractConfirmationUrl('err (confirm at: https://studio.example.com/ui/ops)', {
+        allowedOrigin: 'https://studio.example.com',
+        plane: 'module',
+      }),
+    ).toBeUndefined();
+
+    expect(
+      extractConfirmationUrl('err (confirm at: http://studio.example.com/ui/ops)'),
+    ).toBeUndefined();
+
+    expect(
+      extractConfirmationUrl('err (confirm at: http://127.0.0.1:5273/ui/ops)'),
+    ).toBeUndefined();
+
+    expect(
+      extractConfirmationUrl('err (confirm at: http://127.0.0.1:5273/ui/ops)', {
+        allowInsecureLoopback: true,
+        allowedOrigin: 'http://127.0.0.1:5273',
+      }),
+    ).toBe('http://127.0.0.1:5273/ui/ops');
+
+    // Fail closed when allowedOrigin is omitted.
+    expect(isTrustedConfirmationUrl('https://studio.example.com/ui/ops')).toBe(false);
+    expect(
+      parseConvergeError(
+        new ConnectError(
+          'HUMAN_CONFIRMATION_REQUIRED (confirm at: https://studio.example.com/ui/ops)',
+          Code.PermissionDenied,
+        ),
+      ).confirmationUrl,
+    ).toBeUndefined();
   });
 });

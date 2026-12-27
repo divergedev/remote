@@ -86,10 +86,17 @@ export function useDivergeClients(): DivergeClients | null {
     if (!cell) {
       return null;
     }
+    const confirmOpts = {
+      allowedOrigin: cell.webBaseUrl || cell.apiBaseUrl,
+      plane: 'diverge',
+    };
     const transport = createRemoteTransport(cell, {
       onUnauthorized: () => {
         setLastError({
-          ...parseConvergeError(new Error('UNAUTHENTICATED: Your Diverge session has expired.')),
+          ...parseConvergeError(
+            new Error('UNAUTHENTICATED: Your Diverge session has expired.'),
+            confirmOpts,
+          ),
           cellUrl: cell.apiBaseUrl,
           plane: 'diverge',
         });
@@ -98,6 +105,7 @@ export function useDivergeClients(): DivergeClients | null {
         setLastError({
           ...parseConvergeError(
             new Error('REDIRECT_BLOCKED: Unexpected redirect from Diverge API endpoint.'),
+            confirmOpts,
           ),
           cellUrl: cell.apiBaseUrl,
           plane: 'diverge',

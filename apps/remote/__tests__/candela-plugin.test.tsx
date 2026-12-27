@@ -237,10 +237,16 @@ describe('candelaPlugin paired state', () => {
       fetchMock.mock.calls.some(([u]) => String(u).endsWith(CANDELA_ENDPOINTS.updateModelCatalogEntry)),
     ).toBe(false);
 
-    // Completing SlideToConfirm via its accessible action button fires UpdateModelCatalogEntry.
+    // Completing SlideToConfirm via its accessible activate action fires UpdateModelCatalogEntry (single press must not).
     const confirmCtrl = screen.getByLabelText('Disable: disable gemini-2.5-pro');
     await act(async () => {
       fireEvent.press(confirmCtrl);
+    });
+    expect(
+      fetchMock.mock.calls.some(([u]) => String(u).endsWith(CANDELA_ENDPOINTS.updateModelCatalogEntry)),
+    ).toBe(false);
+    await act(async () => {
+      fireEvent(confirmCtrl, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
     });
 
     await waitFor(() => {

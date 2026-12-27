@@ -50,9 +50,11 @@ jest.mock('expo-web-browser', () => ({
 
 jest.mock('expo-auth-session', () => ({
   ResponseType: { Code: 'code' },
+  TokenTypeHint: { RefreshToken: 'refresh_token', AccessToken: 'access_token' },
   fetchDiscoveryAsync: jest.fn(),
   refreshAsync: jest.fn(),
   exchangeCodeAsync: jest.fn(),
+  revokeAsync: jest.fn(async () => true),
   AuthRequest: jest.fn(),
 }));
 

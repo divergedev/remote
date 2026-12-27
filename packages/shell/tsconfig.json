@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["jest"],
+    "paths": {
+      "@divergedev/remote-shell": ["./src/index.ts"],
+      "@divergedev/remote-shell/*": ["./src/*"],
+      "@divergedev/remote-core": ["../core/src/index.ts"],
+      "@divergedev/remote-core/*": ["../core/src/*"],
+      "@divergedev/remote-plugin-converge": ["../plugin-converge/src/index.ts"],
+      "@divergedev/remote-plugin-converge/*": ["../plugin-converge/src/*"],
+      "@divergedev/remote-plugin-diverge": ["../plugin-diverge/src/index.ts"],
+      "@divergedev/remote-plugin-diverge/*": ["../plugin-diverge/src/*"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

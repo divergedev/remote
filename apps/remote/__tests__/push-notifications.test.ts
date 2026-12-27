@@ -125,6 +125,51 @@ describe('Zero-PII push notification routing', () => {
     const dupUS: CellConfig = { ...US_CELL, id: 'https://us2.example.com', apiBaseUrl: 'https://us2.example.com' };
     const ambiguous = resolvePushTargetRoute({ cell_id: 'us', kind: 'escalation', target_id: 'r-1' }, [US_CELL, dupUS]);
     expect(ambiguous.ok).toBe(false);
+
+    // Matches exact cellId ahead of cellRegion and ignores non-converge planes.
+    const usProd: CellConfig = {
+      ...US_CELL,
+      id: 'https://us-prod.example.com',
+      apiBaseUrl: 'https://us-prod.example.com',
+      cellId: 'us-prod',
+      environmentTier: 'prod',
+    };
+    const usStaging: CellConfig = {
+      ...US_CELL,
+      id: 'https://us-staging.example.com',
+      apiBaseUrl: 'https://us-staging.example.com',
+      cellId: 'us-staging',
+      environmentTier: 'staging',
+    };
+    const usDiverge: CellConfig = {
+      ...US_CELL,
+      id: 'https://diverge-us.example.com',
+      apiBaseUrl: 'https://diverge-us.example.com',
+      plane: 'diverge',
+      cellId: 'us-diverge',
+    };
+    expect(
+      resolvePushTargetRoute(
+        { cell_id: 'us-staging', kind: 'plan_approval', target_id: 'm-99' },
+        [usProd, usStaging, usDiverge],
+      ),
+    ).toEqual({ ok: true, cell: usStaging, targetPath: '/missions/m-99' });
+
+    // Diverge cell sharing region "us" must not cause region ambiguity for Converge push.
+    expect(
+      resolvePushTargetRoute(
+        { cell_id: 'us', kind: 'escalation', target_id: 'r-10' },
+        [US_CELL, usDiverge],
+      ),
+    ).toEqual({ ok: true, cell: US_CELL, targetPath: '/runs/r-10' });
+
+    // Non-converge cellId must not match Converge push.
+    expect(
+      resolvePushTargetRoute(
+        { cell_id: 'us-diverge', kind: 'escalation', target_id: 'r-11' },
+        [US_CELL, usDiverge],
+      ).ok,
+    ).toBe(false);
   });
 });
 

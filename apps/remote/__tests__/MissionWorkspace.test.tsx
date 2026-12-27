@@ -95,7 +95,9 @@ describe('MissionWorkspace plan approval SHA binding & drift guards', () => {
     const { getByText, getByLabelText } = await render(<MissionWorkspaceScreen />);
 
     await fireEvent.press(getByText('Plan & Flight Check'));
-    await fireEvent.press(getByLabelText('Approve: Approve Plan & Execute'));
+    await fireEvent(getByLabelText('Approve: Approve Plan & Execute'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'activate' },
+    });
 
     await waitFor(() => {
       expect(mockApproveMutateAsync).toHaveBeenCalledWith({
@@ -126,7 +128,9 @@ describe('MissionWorkspace plan approval SHA binding & drift guards', () => {
     await fireEvent.press(getByText('Plan & Flight Check'));
 
     expect(getByText(/Specification updated remotely/)).toBeTruthy();
-    await fireEvent.press(getByLabelText('Approve: Approve Plan & Execute'));
+    await fireEvent(getByLabelText('Approve: Approve Plan & Execute'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'activate' },
+    });
     expect(mockApproveMutateAsync).not.toHaveBeenCalled();
 
     await fireEvent.press(getByText('Reload Spec'));
@@ -143,7 +147,9 @@ describe('MissionWorkspace plan approval SHA binding & drift guards', () => {
     await fireEvent.press(getByText('Plan & Flight Check'));
     expect(getByText('Plan approval is available only while mission state is PLAN_REVIEW.')).toBeTruthy();
 
-    await fireEvent.press(getByLabelText('Approve: Approve Plan & Execute'));
+    await fireEvent(getByLabelText('Approve: Approve Plan & Execute'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'activate' },
+    });
     expect(mockApproveMutateAsync).not.toHaveBeenCalled();
   });
 

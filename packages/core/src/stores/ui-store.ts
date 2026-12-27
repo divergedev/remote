@@ -4,10 +4,16 @@ export interface UIState {
   missionSearch: string;
   catalogSearch: string;
   missionDrafts: Record<string, string>;
+  moduleFilterText: Record<string, string>;
+  moduleParamDrafts: Record<string, Record<string, string>>;
   setMissionSearch: (q: string) => void;
   setCatalogSearch: (q: string) => void;
   setMissionDraft: (missionId: string, text: string) => void;
   clearMissionDraft: (missionId: string) => void;
+  setModuleFilterText: (key: string, text: string) => void;
+  clearModuleFilterText: (key: string) => void;
+  setModuleParamDraft: (key: string, draft: Record<string, string>) => void;
+  clearModuleParamDraft: (key: string) => void;
   resetTransientState: () => void;
 }
 
@@ -15,6 +21,8 @@ export const useUIStore = create<UIState>((set) => ({
   missionSearch: '',
   catalogSearch: '',
   missionDrafts: {},
+  moduleFilterText: {},
+  moduleParamDrafts: {},
 
   setMissionSearch: (missionSearch) => set({ missionSearch }),
   setCatalogSearch: (catalogSearch) => set({ catalogSearch }),
@@ -28,10 +36,32 @@ export const useUIStore = create<UIState>((set) => ({
       delete next[missionId];
       return { missionDrafts: next };
     }),
+  setModuleFilterText: (key, text) =>
+    set((s) => ({
+      moduleFilterText: { ...s.moduleFilterText, [key]: text },
+    })),
+  clearModuleFilterText: (key) =>
+    set((s) => {
+      const next = { ...s.moduleFilterText };
+      delete next[key];
+      return { moduleFilterText: next };
+    }),
+  setModuleParamDraft: (key, draft) =>
+    set((s) => ({
+      moduleParamDrafts: { ...s.moduleParamDrafts, [key]: draft },
+    })),
+  clearModuleParamDraft: (key) =>
+    set((s) => {
+      const next = { ...s.moduleParamDrafts };
+      delete next[key];
+      return { moduleParamDrafts: next };
+    }),
   resetTransientState: () =>
     set({
       missionSearch: '',
       catalogSearch: '',
       missionDrafts: {},
+      moduleFilterText: {},
+      moduleParamDrafts: {},
     }),
 }));

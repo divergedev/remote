@@ -3,7 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { authAdapter } from '@divergedev/remote-core/api/auth.native';
 import { SessionExpiredError } from '@divergedev/remote-core/api/token-manager';
-import type { CellConfig } from '@divergedev/remote-core/types/cell';
+import { computeTokenKey, type CellConfig } from '@divergedev/remote-core/types/cell';
 
 const CELL: CellConfig = {
   id: 'cell-us',
@@ -71,7 +71,7 @@ describe('auth.native (PKCE, step-up, SecureStore & dev bypass)', () => {
     expect(WebBrowser.openAuthSessionAsync).toHaveBeenCalledWith(
       'https://id.example.com/oauth/authorize?state=abc',
       CELL.redirectUri,
-      { preferUniversalLinks: true },
+      { preferUniversalLinks: true, preferEphemeralSession: false },
     );
     expect(AuthSession.exchangeCodeAsync).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -83,7 +83,12 @@ describe('auth.native (PKCE, step-up, SecureStore & dev bypass)', () => {
       expect.any(Object),
     );
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
-      'remote.tokens.v1.https___api.example.com',
+      'remote.token-index.v2',
+      expect.stringContaining(computeTokenKey(CELL)),
+      { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY },
+    );
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
+      `remote.tokens.v2.${computeTokenKey(CELL)}`,
       expect.stringContaining('"accessToken":"access-tok-1"'),
       { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY },
     );
@@ -142,6 +147,51 @@ describe('auth.native (PKCE, step-up, SecureStore & dev bypass)', () => {
     (SecureStore.getItemAsync as jest.Mock).mockResolvedValueOnce('{bad-json');
 
     await expect(authAdapter.getValidAccessToken(CELL, false)).rejects.toBeInstanceOf(SessionExpiredError);
-    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith('remote.tokens.v1.https___api.example.com');
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(`remote.tokens.v2.${computeTokenKey(CELL)}`);
+  });
+
+  it('signOut wipes SecureStore first and performs best-effort RFC 7009 revocation', async () => {
+    (SecureStore.getItemAsync as jest.Mock).mockResolvedValueOnce(
+      JSON.stringify({
+        accessToken: 'access-tok-1',
+        refreshToken: 'refresh-tok-1',
+        expiresAtMs: Date.now() + 60_000,
+      }),
+    );
+    (AuthSession.fetchDiscoveryAsync as jest.Mock).mockResolvedValueOnce({
+      authorizationEndpoint: 'https://id.example.com/oauth/authorize',
+      tokenEndpoint: 'https://id.example.com/oauth/token',
+      revocationEndpoint: 'https://id.example.com/oauth/revoke',
+    });
+
+    await authAdapter.signOut(CELL);
+
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(`remote.tokens.v2.${computeTokenKey(CELL)}`);
+    expect(AuthSession.revokeAsync).toHaveBeenCalledWith(
+      {
+        clientId: 'converge-mobile',
+        token: 'refresh-tok-1',
+        tokenTypeHint: 'refresh_token',
+      },
+      expect.objectContaining({
+        revocationEndpoint: 'https://id.example.com/oauth/revoke',
+      }),
+    );
+
+    // Revocation network errors must never fail local signOut.
+    (SecureStore.deleteItemAsync as jest.Mock).mockClear();
+    (SecureStore.getItemAsync as jest.Mock).mockResolvedValueOnce(
+      JSON.stringify({
+        accessToken: 'access-tok-2',
+        expiresAtMs: Date.now() + 60_000,
+      }),
+    );
+    (AuthSession.fetchDiscoveryAsync as jest.Mock).mockResolvedValueOnce({
+      revocationEndpoint: 'https://id.example.com/oauth/revoke',
+    });
+    (AuthSession.revokeAsync as jest.Mock).mockRejectedValueOnce(new Error('network down'));
+
+    await expect(authAdapter.signOut(CELL)).resolves.toBeUndefined();
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith(`remote.tokens.v2.${computeTokenKey(CELL)}`);
   });
 });

@@ -165,7 +165,7 @@ export default function MissionWorkspaceScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <SessionErrorBanner />
+      <SessionErrorBanner plane="converge" />
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <View style={styles.row}>
           <View style={{ flex: 1, minWidth: 200, gap: 2 }}>

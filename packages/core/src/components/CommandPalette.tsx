@@ -13,11 +13,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { usePluginRegistry } from '../plugins/context';
 import { useSessionStore } from '../stores/session-store';
 import { useTheme } from '../theme/tokens';
-import type { CellConfig } from '../types/cell';
+import { sanitizeDisplayText, type CellConfig } from '../types/cell';
+import { ZERO_PHI_TEXT_INPUT_PROPS } from '../utils/dlp-guard';
 
 export interface CommandPaletteItem {
   id: string;
-  group: 'Navigation' | 'Cells';
+  group: string;
   label: string;
   subtitle?: string;
   keywords?: string;
@@ -26,6 +27,7 @@ export interface CommandPaletteItem {
 }
 
 export interface CommandPaletteProps {
+  items?: CommandPaletteItem[];
   disabled?: boolean;
   onNavigate?: (href: string) => void;
   onSwitchCell?: (cell: CellConfig) => void;
@@ -36,6 +38,7 @@ function normalizePlane(plane?: string): string {
 }
 
 export function CommandPalette({
+  items: explicitItems,
   disabled = false,
   onNavigate,
   onSwitchCell,
@@ -54,6 +57,9 @@ export function CommandPalette({
   const inputRef = useRef<TextInput | null>(null);
 
   const items = useMemo<CommandPaletteItem[]>(() => {
+    if (explicitItems) {
+      return explicitItems;
+    }
     const out: CommandPaletteItem[] = [];
     const seenHrefs = new Set<string>();
 
@@ -144,8 +150,7 @@ export function CommandPalette({
     }
 
     return out;
-  }, [activeCell, onNavigate, onSwitchCell, pairedCells, queryClient, registry, switchCell]);
-
+  }, [activeCell, explicitItems, onNavigate, onSwitchCell, pairedCells, queryClient, registry, switchCell]);
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) {
@@ -276,6 +281,7 @@ export function CommandPalette({
         >
           <View style={[styles.searchRow, { borderBottomColor: theme.border }]}>
             <TextInput
+              {...ZERO_PHI_TEXT_INPUT_PROPS}
               ref={inputRef}
               value={query}
               onChangeText={setQuery}
@@ -327,15 +333,17 @@ export function CommandPalette({
                     ]}
                   >
                     <View style={styles.itemLeft}>
-                      <Text style={[styles.itemLabel, { color: theme.text }]}>{item.label}</Text>
+                      <Text style={[styles.itemLabel, { color: theme.text }]}>
+                        {sanitizeDisplayText(item.label)}
+                      </Text>
                       {item.subtitle ? (
                         <Text style={[styles.itemSub, { color: theme.textMuted }]} numberOfLines={1}>
-                          {item.subtitle}
+                          {sanitizeDisplayText(item.subtitle)}
                         </Text>
                       ) : null}
                     </View>
                     <Text style={[styles.groupBadge, { color: theme.textMuted }]}>
-                      {item.group}
+                      {sanitizeDisplayText(item.group)}
                     </Text>
                   </Pressable>
                 );

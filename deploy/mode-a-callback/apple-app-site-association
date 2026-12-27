@@ -1,0 +1,16 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["REPLACE_TEAM_ID.io.divergedev.remote"],
+        "components": [
+          { "/": "/auth/mobile/callback", "comment": "OAuth PKCE S256 mobile callback" },
+          { "/": "/ui/*", "comment": "Deep links into Remote views" }
+        ]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": ["REPLACE_TEAM_ID.io.divergedev.remote"]
+  }
+}

@@ -1,0 +1,846 @@
+openapi: 3.0.3
+info:
+  title: Remote Module Contract (v1alpha1)
+  version: v1alpha1
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0.html
+  description: >
+    Declarative "Data, Not Code" backend contract (v2.2 canonical baseline) for
+    customer-hosted modules rendered by Remote (@divergedev/remote-plugin-modules).
+    Strict OpenAPI 3.0.3 portable subset: explicit discriminator mappings, inline
+    single-value enum tags, zero allOf on union members, zero array-typed `type`
+    keywords, and zero `additionalProperties: true` keys on union schemas.
+paths:
+  /v1alpha1/manifest:
+    post:
+      operationId: getManifest
+      summary: Fetch module manifest metadata and declared hub tab / slots.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManifestRequest'
+      responses:
+        '200':
+          description: Module manifest
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManifestResponse'
+        '400':
+          $ref: '#/components/responses/ModuleError'
+        '401':
+          $ref: '#/components/responses/ModuleError'
+        '403':
+          $ref: '#/components/responses/ModuleError'
+        '415':
+          $ref: '#/components/responses/ModuleError'
+        '426':
+          $ref: '#/components/responses/ModuleError'
+        '500':
+          $ref: '#/components/responses/ModuleError'
+  /v1alpha1/slot:
+    post:
+      operationId: getSlotView
+      summary: Fetch declarative blocks for a named host slot.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SlotRequest'
+      responses:
+        '200':
+          description: Slot view response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ViewResponse'
+        '400':
+          $ref: '#/components/responses/ModuleError'
+        '401':
+          $ref: '#/components/responses/ModuleError'
+        '403':
+          $ref: '#/components/responses/ModuleError'
+        '404':
+          $ref: '#/components/responses/ModuleError'
+        '415':
+          $ref: '#/components/responses/ModuleError'
+        '426':
+          $ref: '#/components/responses/ModuleError'
+        '500':
+          $ref: '#/components/responses/ModuleError'
+  /v1alpha1/screen:
+    post:
+      operationId: getScreenView
+      summary: Fetch declarative blocks for a full module screen.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScreenRequest'
+      responses:
+        '200':
+          description: Screen view response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ViewResponse'
+        '400':
+          $ref: '#/components/responses/ModuleError'
+        '401':
+          $ref: '#/components/responses/ModuleError'
+        '403':
+          $ref: '#/components/responses/ModuleError'
+        '404':
+          $ref: '#/components/responses/ModuleError'
+        '415':
+          $ref: '#/components/responses/ModuleError'
+        '426':
+          $ref: '#/components/responses/ModuleError'
+        '500':
+          $ref: '#/components/responses/ModuleError'
+  /v1alpha1/action:
+    post:
+      operationId: invokeAction
+      summary: Execute a server-validated mutating action bound to viewEtag and displayedConfirmHash.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActionRequest'
+      responses:
+        '200':
+          description: Terminal action result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResponse'
+        '400':
+          $ref: '#/components/responses/ModuleError'
+        '401':
+          $ref: '#/components/responses/ModuleError'
+        '403':
+          $ref: '#/components/responses/ModuleError'
+        '409':
+          $ref: '#/components/responses/ModuleError'
+        '415':
+          $ref: '#/components/responses/ModuleError'
+        '422':
+          $ref: '#/components/responses/ModuleError'
+        '426':
+          $ref: '#/components/responses/ModuleError'
+        '429':
+          $ref: '#/components/responses/ModuleError'
+        '500':
+          $ref: '#/components/responses/ModuleError'
+components:
+  responses:
+    ModuleError:
+      description: Canonical error envelope for all non-2xx responses.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorBody'
+  schemas:
+    Tone:
+      type: string
+      enum: [neutral, good, warn, danger]
+    ClientInfo:
+      type: object
+      additionalProperties: false
+      required: [remoteVersion, platform]
+      properties:
+        remoteVersion:
+          type: string
+        platform:
+          type: string
+          enum: [ios, android, web]
+        blockTypes:
+          type: array
+          items:
+            type: string
+    ManifestRequest:
+      type: object
+      additionalProperties: false
+      required: [client]
+      properties:
+        client:
+          $ref: '#/components/schemas/ClientInfo'
+    ManifestTab:
+      type: object
+      additionalProperties: false
+      required: [id, label, screenId]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        screenId:
+          type: string
+    ManifestResponse:
+      type: object
+      additionalProperties: false
+      required: [moduleId, displayName, contractVersion, cellRegion, ownerTeam]
+      properties:
+        moduleId:
+          type: string
+        displayName:
+          type: string
+          maxLength: 40
+        description:
+          type: string
+          maxLength: 140
+        contractVersion:
+          type: string
+          enum: [remote.module.v1alpha1]
+        cellRegion:
+          type: string
+        ownerTeam:
+          type: string
+        supportUrl:
+          type: string
+        sunsetAt:
+          type: string
+        migrationMessage:
+          type: string
+        tab:
+          $ref: '#/components/schemas/ManifestTab'
+        slots:
+          type: array
+          items:
+            type: string
+            enum: [inbox_sections, run_detail_links, mission_detail_links, ops_sections]
+        allowedLinkOrigins:
+          type: array
+          items:
+            type: string
+    SlotContext:
+      type: object
+      additionalProperties: false
+      required: [cellRegion]
+      properties:
+        cellRegion:
+          type: string
+        runId:
+          type: string
+        missionId:
+          type: string
+        repoPath:
+          type: string
+        branch:
+          type: string
+        state:
+          type: string
+          enum: [queued, running, waiting_human, paused, failed, succeeded]
+    SlotRequest:
+      type: object
+      additionalProperties: false
+      required: [slot, context, client]
+      properties:
+        slot:
+          type: string
+          enum: [inbox_sections, run_detail_links, mission_detail_links, ops_sections]
+        context:
+          $ref: '#/components/schemas/SlotContext'
+        client:
+          $ref: '#/components/schemas/ClientInfo'
+    ScreenRequest:
+      type: object
+      additionalProperties: false
+      required: [screenId, client]
+      properties:
+        screenId:
+          type: string
+        params:
+          type: object
+          maxProperties: 16
+          additionalProperties:
+            type: string
+        client:
+          $ref: '#/components/schemas/ClientInfo'
+    ActionRequest:
+      type: object
+      additionalProperties: false
+      required: [actionId, expectedViewEtag, displayedConfirmHash, idempotencyKey, client]
+      properties:
+        actionId:
+          type: string
+        params:
+          type: object
+          additionalProperties:
+            type: string
+        inputs:
+          type: object
+          additionalProperties:
+            type: string
+        reason:
+          type: string
+        expectedViewEtag:
+          type: string
+        displayedConfirmHash:
+          type: string
+        idempotencyKey:
+          type: string
+        correlationId:
+          type: string
+        sourceRunId:
+          type: string
+        sourceMissionId:
+          type: string
+        client:
+          $ref: '#/components/schemas/ClientInfo'
+    ActionResponse:
+      type: object
+      additionalProperties: false
+      required: [statusMessage, tone, refreshView]
+      properties:
+        statusMessage:
+          type: string
+        tone:
+          $ref: '#/components/schemas/Tone'
+        refreshView:
+          type: boolean
+        navigateTo:
+          type: string
+    ErrorBody:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum:
+            - INVALID_ARGUMENT
+            - UNAUTHENTICATED
+            - PERMISSION_DENIED
+            - NOT_FOUND
+            - VIEW_STALE
+            - CONFIRM_MISMATCH
+            - IDEMPOTENCY_KEY_CONFLICT
+            - FRESH_AUTH_REQUIRED
+            - PASSKEY_REQUIRED
+            - VALIDATION_ERROR
+            - UPGRADE_REQUIRED
+            - RATE_LIMITED
+            - INTERNAL
+        message:
+          type: string
+        fieldErrors:
+          type: object
+          additionalProperties:
+            type: string
+        minRemoteVersion:
+          type: string
+    ViewResponse:
+      type: object
+      additionalProperties: false
+      required: [title, generatedAt, blocks]
+      properties:
+        title:
+          type: string
+        subtitle:
+          type: string
+        generatedAt:
+          type: string
+        refreshAfterSeconds:
+          type: integer
+          minimum: 10
+        viewEtag:
+          type: string
+        blocks:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/Block'
+        empty:
+          type: boolean
+    Block:
+      oneOf:
+        - $ref: '#/components/schemas/AlertBlock'
+        - $ref: '#/components/schemas/MetricsBlock'
+        - $ref: '#/components/schemas/ChartBlock'
+        - $ref: '#/components/schemas/FilterBarBlock'
+        - $ref: '#/components/schemas/KvListBlock'
+        - $ref: '#/components/schemas/ItemListBlock'
+        - $ref: '#/components/schemas/TableBlock'
+        - $ref: '#/components/schemas/LogSnippetBlock'
+        - $ref: '#/components/schemas/ActionsBlock'
+      discriminator:
+        propertyName: type
+        mapping:
+          alert: '#/components/schemas/AlertBlock'
+          metrics: '#/components/schemas/MetricsBlock'
+          chart: '#/components/schemas/ChartBlock'
+          filter_bar: '#/components/schemas/FilterBarBlock'
+          kv_list: '#/components/schemas/KvListBlock'
+          item_list: '#/components/schemas/ItemListBlock'
+          table: '#/components/schemas/TableBlock'
+          log_snippet: '#/components/schemas/LogSnippetBlock'
+          actions: '#/components/schemas/ActionsBlock'
+    AlertBlock:
+      type: object
+      additionalProperties: false
+      required: [type, tone, title, body]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [alert]
+        tone:
+          $ref: '#/components/schemas/Tone'
+        title:
+          type: string
+        body:
+          type: string
+    MetricItem:
+      type: object
+      additionalProperties: false
+      required: [label, value]
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+        delta:
+          type: string
+        tone:
+          $ref: '#/components/schemas/Tone'
+    MetricsBlock:
+      type: object
+      additionalProperties: false
+      required: [type, items]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [metrics]
+        items:
+          type: array
+          maxItems: 6
+          items:
+            $ref: '#/components/schemas/MetricItem'
+    ChartPoint:
+      type: object
+      additionalProperties: false
+      required: [label]
+      properties:
+        label:
+          type: string
+        value:
+          type: number
+          nullable: true
+        tone:
+          $ref: '#/components/schemas/Tone'
+    ChartBlock:
+      type: object
+      additionalProperties: false
+      required: [type, variant, points]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [chart]
+        variant:
+          type: string
+          enum: [sparkline, bar]
+        heading:
+          type: string
+        unit:
+          type: string
+        unitPosition:
+          type: string
+          enum: [prefix, suffix]
+        baseline:
+          type: string
+          enum: [zero, auto]
+        points:
+          type: array
+          maxItems: 60
+          items:
+            $ref: '#/components/schemas/ChartPoint'
+    FilterOption:
+      type: object
+      additionalProperties: false
+      required: [label, value]
+      properties:
+        label:
+          type: string
+        value:
+          type: string
+    FilterControl:
+      oneOf:
+        - $ref: '#/components/schemas/ChipGroupFilterControl'
+        - $ref: '#/components/schemas/SelectFilterControl'
+        - $ref: '#/components/schemas/TextFilterControl'
+      discriminator:
+        propertyName: type
+        mapping:
+          chip_group: '#/components/schemas/ChipGroupFilterControl'
+          select: '#/components/schemas/SelectFilterControl'
+          text: '#/components/schemas/TextFilterControl'
+    ChipGroupFilterControl:
+      type: object
+      additionalProperties: false
+      required: [type, name, label, options]
+      properties:
+        type:
+          type: string
+          enum: [chip_group]
+        name:
+          type: string
+        label:
+          type: string
+        value:
+          type: string
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/FilterOption'
+    SelectFilterControl:
+      type: object
+      additionalProperties: false
+      required: [type, name, label, options]
+      properties:
+        type:
+          type: string
+          enum: [select]
+        name:
+          type: string
+        label:
+          type: string
+        value:
+          type: string
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/FilterOption'
+    TextFilterControl:
+      type: object
+      additionalProperties: false
+      required: [type, name, label]
+      properties:
+        type:
+          type: string
+          enum: [text]
+        name:
+          type: string
+        label:
+          type: string
+        value:
+          type: string
+          maxLength: 128
+        placeholder:
+          type: string
+    FilterBarBlock:
+      type: object
+      additionalProperties: false
+      required: [type, submitScreenId, controls]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [filter_bar]
+        submitScreenId:
+          type: string
+        controls:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/FilterControl'
+    KvPair:
+      type: object
+      additionalProperties: false
+      required: [key, value]
+      properties:
+        key:
+          type: string
+        value:
+          type: string
+        tone:
+          $ref: '#/components/schemas/Tone'
+        copyable:
+          type: boolean
+    KvListBlock:
+      type: object
+      additionalProperties: false
+      required: [type, pairs]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [kv_list]
+        heading:
+          type: string
+        pairs:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/KvPair'
+    ItemListRow:
+      type: object
+      additionalProperties: false
+      required: [id, title]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        subtitle:
+          type: string
+        badge:
+          type: string
+        tone:
+          $ref: '#/components/schemas/Tone'
+        onTap:
+          $ref: '#/components/schemas/NonMutateActionTarget'
+    ItemListBlock:
+      type: object
+      additionalProperties: false
+      required: [type, rows]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [item_list]
+        heading:
+          type: string
+        truncated:
+          type: boolean
+        totalCount:
+          type: integer
+        rows:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/ItemListRow'
+    TableColumn:
+      type: object
+      additionalProperties: false
+      required: [key, label]
+      properties:
+        key:
+          type: string
+        label:
+          type: string
+        align:
+          type: string
+          enum: [left, right]
+    TableRow:
+      type: object
+      additionalProperties: false
+      required: [id, cells]
+      properties:
+        id:
+          type: string
+        cells:
+          type: object
+          additionalProperties:
+            type: string
+    TableBlock:
+      type: object
+      additionalProperties: false
+      required: [type, columns, rows]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [table]
+        heading:
+          type: string
+        truncated:
+          type: boolean
+        totalCount:
+          type: integer
+        columns:
+          type: array
+          maxItems: 6
+          items:
+            $ref: '#/components/schemas/TableColumn'
+        rows:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/TableRow'
+    LogSnippetBlock:
+      type: object
+      additionalProperties: false
+      required: [type, lines]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [log_snippet]
+        heading:
+          type: string
+        lines:
+          type: array
+          maxItems: 200
+          items:
+            type: string
+        allowCopy:
+          type: boolean
+    ActionItem:
+      type: object
+      additionalProperties: false
+      required: [id, label, target]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        tone:
+          $ref: '#/components/schemas/Tone'
+        target:
+          $ref: '#/components/schemas/ActionTarget'
+    ActionsBlock:
+      type: object
+      additionalProperties: false
+      required: [type, actions]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [actions]
+        actions:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/ActionItem'
+    ActionInput:
+      type: object
+      additionalProperties: false
+      required: [name, label, type]
+      properties:
+        name:
+          type: string
+        label:
+          type: string
+        type:
+          type: string
+          enum: [number, text, select]
+        required:
+          type: boolean
+        defaultValue:
+          type: string
+        placeholder:
+          type: string
+        min:
+          type: number
+        max:
+          type: number
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/FilterOption'
+    NonMutateActionTarget:
+      oneOf:
+        - $ref: '#/components/schemas/OpenLinkTarget'
+        - $ref: '#/components/schemas/NavigateTarget'
+        - $ref: '#/components/schemas/OpenCoreTarget'
+      discriminator:
+        propertyName: type
+        mapping:
+          open_link: '#/components/schemas/OpenLinkTarget'
+          navigate: '#/components/schemas/NavigateTarget'
+          open_core: '#/components/schemas/OpenCoreTarget'
+    ActionTarget:
+      oneOf:
+        - $ref: '#/components/schemas/OpenLinkTarget'
+        - $ref: '#/components/schemas/NavigateTarget'
+        - $ref: '#/components/schemas/OpenCoreTarget'
+        - $ref: '#/components/schemas/MutateTarget'
+      discriminator:
+        propertyName: type
+        mapping:
+          open_link: '#/components/schemas/OpenLinkTarget'
+          navigate: '#/components/schemas/NavigateTarget'
+          open_core: '#/components/schemas/OpenCoreTarget'
+          mutate: '#/components/schemas/MutateTarget'
+    OpenLinkTarget:
+      type: object
+      additionalProperties: false
+      required: [type, url]
+      properties:
+        type:
+          type: string
+          enum: [open_link]
+        url:
+          type: string
+    NavigateTarget:
+      type: object
+      additionalProperties: false
+      required: [type, screenId]
+      properties:
+        type:
+          type: string
+          enum: [navigate]
+        screenId:
+          type: string
+        params:
+          type: object
+          additionalProperties:
+            type: string
+    OpenCoreTarget:
+      type: object
+      additionalProperties: false
+      required: [type, kind]
+      properties:
+        type:
+          type: string
+          enum: [open_core]
+        kind:
+          type: string
+          enum: [run, mission, inbox, ops]
+        id:
+          type: string
+        cellId:
+          type: string
+    MutateTarget:
+      type: object
+      additionalProperties: false
+      required: [type, actionId, confirm, confirmTitle, confirmSummary]
+      properties:
+        type:
+          type: string
+          enum: [mutate]
+        actionId:
+          type: string
+        actionClass:
+          type: string
+          enum: [approval, emergency_stop, operate]
+        params:
+          type: object
+          additionalProperties:
+            type: string
+        confirm:
+          type: string
+          enum: [slide, slide_with_reason]
+        confirmTitle:
+          type: string
+        confirmSummary:
+          type: string
+        reasonPlaceholder:
+          type: string
+        inputs:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/ActionInput'
+        requireFreshAuthMinutes:
+          type: integer
+        requirePasskeyAmr:
+          type: boolean
