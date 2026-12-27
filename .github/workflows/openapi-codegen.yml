@@ -24,7 +24,7 @@ jobs:
         run: |
           mkdir -p /tmp/remote-module-go
           oapi-codegen -generate types -package remotemoduleapi contracts/remote-module-v1alpha1.openapi.yaml > /tmp/remote-module-go/types.gen.go
-          cd /tmp/remote-module-go && go mod init example.com/remotemoduleapi && go build ./...
+          cd /tmp/remote-module-go && go mod init example.com/remotemoduleapi && go mod tidy && go build ./...
 
   python-datamodel-codegen:
     runs-on: ubuntu-latest
@@ -42,4 +42,4 @@ jobs:
             --input-file-type openapi \
             --output /tmp/remote_module_models.py \
             --output-model-type pydantic_v2.BaseModel
-          python -c "import importlib.util; s = importlib.util.spec_from_file_location('m', '/tmp/remote_module_models.py'); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); print('OK:', len(dir(m)))"
+          python -c "import importlib.util, sys; s = importlib.util.spec_from_file_location('m', '/tmp/remote_module_models.py'); m = importlib.util.module_from_spec(s); sys.modules['m'] = m; s.loader.exec_module(m); print('OK:', len(dir(m)))"

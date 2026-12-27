@@ -80,7 +80,7 @@ jobs:
             -generate types -package contractgen \
             contracts/remote-module-v1alpha1.openapi.yaml > /tmp/oapi-go-check/types.gen.go
           printf 'module oapi-go-check\n\ngo 1.24\n' > /tmp/oapi-go-check/go.mod
-          (cd /tmp/oapi-go-check && go build ./...)
+          (cd /tmp/oapi-go-check && go mod tidy && go build ./...)
 
   python-sdk:
     runs-on: ubuntu-latest

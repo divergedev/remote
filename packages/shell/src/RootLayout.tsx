@@ -262,6 +262,9 @@ function RemoteShellInner() {
   }, []);
 
   useEffect(() => {
+    if (Platform.OS === 'web') {
+      return;
+    }
     const handleUrl = (url: string | null) => {
       if (!url) {
         return;
