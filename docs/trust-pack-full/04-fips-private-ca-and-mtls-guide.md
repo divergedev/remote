@@ -4,12 +4,12 @@
 
 | Mode | Implementation | FIPS 140-3 Status | Behavior When Native Unavailable |
 | :--- | :--- | :--- | :--- |
-| **`requireFipsNativeCrypto: true`** *(OS MDM)* | iOS `CryptoKit.Curve25519.Signing` (iOS 17.4+) · Android JCA `Signature.getInstance("Ed25519")` (API 31+) | Platform-backed native cryptography | **Fails closed** (`FIPS_NATIVE_CRYPTO_REQUIRED`) |
+| **`requireFipsNativeCrypto: true`** *(OS MDM)* | iOS `CryptoKit.Curve25519.Signing` (iOS 17.4+) · Android JCA `Signature.getInstance("Ed25519")` (**Android 13 / API 33+**; returns unavailable/`null` on API 31–32 without an Ed25519 JCA provider) | Platform-backed native cryptography *(verify CMVP boundary below)* | **Fails closed** (`FIPS_NATIVE_CRYPTO_REQUIRED`) |
 | **`requireFipsNativeCrypto: false`** *(default / Web)* | Pure-TS RFC 8032 Ed25519 (`packages/core/src/utils/ed25519.ts`) | **Non-FIPS 140-3 validated** | Uses pure-TS verifier (zero external JS deps) |
 
-> **Honest FIPS Disclosure:** Pure-JS/TS cryptography (including `packages/core/src/utils/ed25519.ts` and `packages/core/src/utils/sha256.ts`) is **not** FIPS 140-3 validated. FIPS-strict regulated buyers must either:
+> **Honest FIPS & CMVP Disclosure:** Pure-JS/TS cryptography (including `packages/core/src/utils/ed25519.ts` and `packages/core/src/utils/sha256.ts`) is **not** FIPS 140-3 validated. In addition, **neither** standard iOS `CryptoKit.Curve25519.Signing` **nor** default Android JCA `Signature.getInstance("Ed25519")` is automatically guaranteed to execute inside a **CMVP-validated FIPS 140-3 module boundary** (Apple CMVP certificates cover specific validated `corecrypto` OS versions/modes, and Android requires confirming a FIPS-validated JCA provider on Android 13 / API 33+ hardware prior to fleet rollout). FIPS-strict regulated buyers must either:
 > 1. Deploy **Mode W** (browser-only behind corporate mTLS / PIV-CAC gateway), or
-> 2. Enable **`requireFipsNativeCrypto: true`** via OS MDM on iOS 17.4+ / Android API 31+ (verify host JCA FIPS provider support before rollout).
+> 2. Enable **`requireFipsNativeCrypto: true`** via OS MDM on pre-validated iOS 17.4+ / Android API 33+ devices (API 31–32 devices without an Ed25519 JCA provider fail closed with `FIPS_NATIVE_CRYPTO_REQUIRED`).
 
 ## Private CA Trust Stores
 

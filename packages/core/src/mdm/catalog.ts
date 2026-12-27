@@ -4,14 +4,29 @@ import {
   normalizeOriginUrl,
   validateAuthDiscovery,
   type PairingValidationOptions,
-} from '../api/pairing.ts';
+} from '../api/pairing';
 import {
   logicalKeyFor,
   type AuthDiscoveryDocument,
   type CellConfig,
   type ModuleContextScope,
   type OrgPolicy,
-} from '../types/cell.ts';
+} from '../types/cell';
+
+const MAX_DISCOVERY_BYTES = 64 * 1024;
+const JSON_CT_RE = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
+
+export type SkippedModuleCategory = 'unreachable' | 'policy_blocked' | 'invalid';
+
+class CatalogEntryError extends Error {
+  readonly category: SkippedModuleCategory;
+
+  constructor(category: SkippedModuleCategory, message: string) {
+    super(message);
+    this.name = 'CatalogEntryError';
+    this.category = category;
+  }
+}
 
 export interface ModuleCatalogEntry {
   moduleId: string;
@@ -31,6 +46,7 @@ export interface ModuleCatalogEntry {
 
 export interface SkippedModuleEntry {
   moduleId: string;
+  category: SkippedModuleCategory;
   reason: string;
 }
 
@@ -75,10 +91,9 @@ export async function reconcileDynamicModuleCatalog(
     usedIssuerClients.add(`${c.issuer}\0${c.mobileClientId}`);
   }
 
-  const mdmOrigins =
-    Array.isArray(opts.mdmPolicy?.allowedModuleOrigins) && opts.mdmPolicy!.allowedModuleOrigins!.length > 0
-      ? new Set(opts.mdmPolicy!.allowedModuleOrigins!.map((o) => o.toLowerCase()))
-      : null;
+  const mdmOrigins = Array.isArray(opts.mdmPolicy?.allowedModuleOrigins)
+    ? new Set(opts.mdmPolicy!.allowedModuleOrigins!.map((o) => o.toLowerCase()))
+    : null;
   const sovereignOrigins =
     Array.isArray(opts.sovereignAllowedOrigins)
       ? new Set(opts.sovereignAllowedOrigins.map((o) => o.trim().toLowerCase()).filter(Boolean))
@@ -100,27 +115,27 @@ export async function reconcileDynamicModuleCatalog(
       const modId = entry.moduleId.trim().toLowerCase();
       const region = entry.cellRegion.trim().toLowerCase();
       if (!region || region === 'default') {
-        throw new Error('Explicit non-"default" cellRegion required.');
+        throw new CatalogEntryError('invalid', 'Explicit non-"default" cellRegion required.');
       }
       const modRegionKey = `${orgId}\0${modId}\0${region}`;
       if (seenModuleRegion.has(modRegionKey)) {
-        throw new Error(`Duplicate moduleId "${modId}" in region "${region}".`);
+        throw new CatalogEntryError('invalid', `Duplicate moduleId "${modId}" in region "${region}".`);
       }
       seenModuleRegion.add(modRegionKey);
 
       const apiOrigin = normalizeOriginUrl(entry.apiUrl, opts);
       const apiLower = apiOrigin.toLowerCase();
       if (coreOrigins.has(apiLower)) {
-        throw new Error('Module origin matches a core cell origin.');
+        throw new CatalogEntryError('invalid', 'Module origin matches a core cell origin.');
       }
       if (mdmOrigins && !mdmOrigins.has(apiLower)) {
-        throw new Error('Module origin is outside MDM allowedModuleOrigins ceiling.');
+        throw new CatalogEntryError('policy_blocked', 'Module origin is outside MDM allowedModuleOrigins ceiling.');
       }
       if (sovereignOrigins && !sovereignOrigins.has(apiLower)) {
-        throw new Error('Module origin is not on sovereign server-side allowlist.');
+        throw new CatalogEntryError('policy_blocked', 'Module origin is not on sovereign server-side allowlist.');
       }
       if (entry.webApiPath !== undefined && !isValidWebApiPath(entry.webApiPath)) {
-        throw new Error('Invalid webApiPath.');
+        throw new CatalogEntryError('invalid', 'Invalid webApiPath.');
       }
 
       const controller = new AbortController();
@@ -135,9 +150,62 @@ export async function reconcileDynamicModuleCatalog(
           signal: controller.signal,
         });
         if (res.redirected || res.type === 'opaqueredirect' || !res.ok) {
-          throw new Error(`Discovery failed (HTTP ${res.status}).`);
+          throw new CatalogEntryError('unreachable', `Discovery failed (HTTP ${res.status}).`);
         }
-        doc = (await res.json()) as AuthDiscoveryDocument;
+        const ct = res.headers?.get('content-type') ?? '';
+        if (!ct || !JSON_CT_RE.test(ct.trim())) {
+          throw new CatalogEntryError('invalid', `Unexpected discovery Content-Type "${ct}".`);
+        }
+        const cl = res.headers?.get('content-length');
+        if (cl) {
+          const contentLen = Number.parseInt(cl, 10);
+          if (Number.isFinite(contentLen) && contentLen > MAX_DISCOVERY_BYTES) {
+            throw new CatalogEntryError('invalid', 'Module discovery response exceeds 64 KiB cap.');
+          }
+        }
+        let text: string;
+        if (res.body && typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader();
+          const chunks: Uint8Array[] = [];
+          let total = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              total += value.byteLength;
+              if (total > MAX_DISCOVERY_BYTES) {
+                await reader.cancel();
+                throw new CatalogEntryError('invalid', 'Module discovery response exceeds 64 KiB cap.');
+              }
+              chunks.push(value);
+            }
+          }
+          const merged = new Uint8Array(total);
+          let off = 0;
+          for (const c of chunks) {
+            merged.set(c, off);
+            off += c.byteLength;
+          }
+          text = new TextDecoder().decode(merged);
+        } else {
+          text = await res.text();
+          if (new TextEncoder().encode(text).byteLength > MAX_DISCOVERY_BYTES) {
+            throw new CatalogEntryError('invalid', 'Module discovery response exceeds 64 KiB cap.');
+          }
+        }
+        try {
+          doc = JSON.parse(text) as AuthDiscoveryDocument;
+        } catch {
+          throw new CatalogEntryError('invalid', 'Module discovery response is not valid JSON.');
+        }
+      } catch (err) {
+        if (err instanceof CatalogEntryError) {
+          throw err;
+        }
+        throw new CatalogEntryError(
+          'unreachable',
+          err instanceof Error ? err.message : String(err),
+        );
       } finally {
         clearTimeout(timer);
       }
@@ -157,12 +225,15 @@ export async function reconcileDynamicModuleCatalog(
         opts,
       );
       if (resolved.cellRegion !== region) {
-        throw new Error(`Module region mismatch: expected "${region}", got "${resolved.cellRegion}".`);
+        throw new CatalogEntryError(
+          'invalid',
+          `Module region mismatch: expected "${region}", got "${resolved.cellRegion}".`,
+        );
       }
 
       const icKey = `${resolved.issuer}\0${resolved.mobileClientId}`;
       if (usedIssuerClients.has(icKey)) {
-        throw new Error('Module reuses an (issuer, mobileClientId) pair.');
+        throw new CatalogEntryError('invalid', 'Module reuses an (issuer, mobileClientId) pair.');
       }
       usedIssuerClients.add(icKey);
 
@@ -211,9 +282,13 @@ export async function reconcileDynamicModuleCatalog(
     if (result.status === 'fulfilled') {
       resolvedModules.push(result.value);
     } else {
+      const err = result.reason;
+      const category: SkippedModuleCategory =
+        err instanceof CatalogEntryError ? err.category : 'invalid';
       skippedModules.push({
         moduleId: modId,
-        reason: result.reason instanceof Error ? result.reason.message : String(result.reason),
+        category,
+        reason: err instanceof Error ? err.message : String(err),
       });
     }
   });

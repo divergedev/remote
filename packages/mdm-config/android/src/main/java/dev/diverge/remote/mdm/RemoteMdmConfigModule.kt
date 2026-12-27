@@ -12,15 +12,19 @@ import android.util.Base64
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.security.KeyFactory
+import java.security.NoSuchAlgorithmException
+import java.security.NoSuchProviderException
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 
 private val ED25519_SPKI_PREFIX = byteArrayOf(
   0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
 )
+private val BASE64URL_RE = Regex("^[A-Za-z0-9_-]+$")
 
 class RemoteMdmConfigModule : Module() {
   private var receiver: BroadcastReceiver? = null
+  private var registeredContext: Context? = null
 
   override fun definition() = ModuleDefinition {
     Name("RemoteMdmConfig")
@@ -50,6 +54,7 @@ class RemoteMdmConfigModule : Module() {
         ctx.registerReceiver(rx, filter)
       }
       receiver = rx
+      registeredContext = ctx
     }
 
     OnStopObserving {
@@ -71,9 +76,11 @@ class RemoteMdmConfigModule : Module() {
 
   private fun unregisterReceiverSafely() {
     val rx = receiver ?: return
+    val ctx = registeredContext ?: appContext.reactContext
     receiver = null
+    registeredContext = null
     try {
-      appContext.reactContext?.unregisterReceiver(rx)
+      ctx?.unregisterReceiver(rx)
     } catch (_: IllegalArgumentException) {
       // Already unregistered.
     }
@@ -105,13 +112,32 @@ class RemoteMdmConfigModule : Module() {
     return out
   }
 
+  private fun base64UrlValue(ch: Char): Int = when (ch) {
+    in 'A'..'Z' -> ch - 'A'
+    in 'a'..'z' -> ch - 'a' + 26
+    in '0'..'9' -> ch - '0' + 52
+    '-' -> 62
+    '_' -> 63
+    else -> -1
+  }
+
   private fun decodeBase64Url(raw: String): ByteArray? {
+    if (raw.isEmpty() || !BASE64URL_RE.matches(raw)) {
+      return null
+    }
+    val rem = raw.length % 4
+    if (rem == 1) {
+      return null
+    }
+    val lastVal = base64UrlValue(raw.last())
+    if (rem == 2 && (lastVal and 0x0f) != 0) {
+      return null
+    }
+    if (rem == 3 && (lastVal and 0x03) != 0) {
+      return null
+    }
     return try {
-      val trimmed = raw.trim()
-      if (trimmed.isEmpty() || trimmed.length % 4 == 1) {
-        return null
-      }
-      Base64.decode(trimmed, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+      Base64.decode(raw, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
     } catch (_: IllegalArgumentException) {
       null
     }
@@ -121,7 +147,20 @@ class RemoteMdmConfigModule : Module() {
     pubKeyBase64Url: String,
     messageBase64: String,
     signatureBase64Url: String,
-  ): Boolean {
+  ): Boolean? {
+    // Check JCA Ed25519 availability first so API 31-32 devices without an Ed25519
+    // provider return null (unavailable) instead of false (invalid signature).
+    val keyFactory: KeyFactory
+    val verifier: Signature
+    try {
+      keyFactory = KeyFactory.getInstance("Ed25519")
+      verifier = Signature.getInstance("Ed25519")
+    } catch (_: NoSuchAlgorithmException) {
+      return null
+    } catch (_: NoSuchProviderException) {
+      return null
+    }
+
     val pubRaw = decodeBase64Url(pubKeyBase64Url) ?: return false
     val sigRaw = decodeBase64Url(signatureBase64Url) ?: return false
     if (pubRaw.size != 32 || sigRaw.size != 64) {
@@ -136,9 +175,7 @@ class RemoteMdmConfigModule : Module() {
       val spki = ByteArray(ED25519_SPKI_PREFIX.size + pubRaw.size)
       System.arraycopy(ED25519_SPKI_PREFIX, 0, spki, 0, ED25519_SPKI_PREFIX.size)
       System.arraycopy(pubRaw, 0, spki, ED25519_SPKI_PREFIX.size, pubRaw.size)
-      val keyFactory = KeyFactory.getInstance("Ed25519")
       val publicKey = keyFactory.generatePublic(X509EncodedKeySpec(spki))
-      val verifier = Signature.getInstance("Ed25519")
       verifier.initVerify(publicKey)
       verifier.update(msgBytes)
       verifier.verify(sigRaw)

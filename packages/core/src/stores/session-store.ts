@@ -6,6 +6,7 @@ import type { ParsedConvergeError } from '../api/errors';
 import { useUIStore } from './ui-store';
 import { computeTokenKey, logicalKeyFor, type CellConfig, type OrgPolicy } from '../types/cell';
 import { computeEffectiveOrgPolicy } from '../mdm/policy';
+import type { SkippedModuleEntry } from '../mdm/catalog';
 
 export const BIOMETRIC_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -99,7 +100,9 @@ export interface SessionState {
   mdmPolicy: OrgPolicy;
   signedPoliciesByOrg: Record<string, OrgPolicy>;
   identityPolicy: OrgPolicy;
+  mdmStatus: 'idle' | 'loading' | 'ready' | 'error';
   mdmBootstrapError: string | null;
+  skippedModules: SkippedModuleEntry[];
   addOrUpdateCell: (
     cell: CellConfig,
     queryClient: QueryClient,
@@ -142,7 +145,9 @@ export interface SessionState {
   setMdmPolicy: (policy: OrgPolicy) => void;
   setSignedOrgPolicy: (orgId: string, policy: OrgPolicy) => void;
   setIdentityPolicy: (policy: OrgPolicy) => void;
+  setMdmStatus: (status: 'idle' | 'loading' | 'ready' | 'error') => void;
   setMdmBootstrapError: (err: string | null) => void;
+  setSkippedModules: (entries: SkippedModuleEntry[]) => void;
   getActiveCell: () => CellConfig | null;
   getCellsByPlane: (plane: string) => CellConfig[];
   getActiveCellForPlane: (plane: string) => CellConfig | null;
@@ -170,17 +175,27 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   mdmPolicy: {},
   signedPoliciesByOrg: emptyMap<OrgPolicy>(),
   identityPolicy: {},
+  mdmStatus: 'idle',
   mdmBootstrapError: null,
+  skippedModules: [],
 
   addOrUpdateCell(cell, queryClient, activate = true, source = 'interactive') {
     if (source === 'interactive') {
       if (get().orgPolicy.lockOrgConfig === true) {
         throw new Error('MDM_LOCKED: Manual cell pairing is disabled by organization MDM policy.');
       }
+      const managedOrgIds = get().managedOrgIds;
       const normOrg = (cell.orgId ?? '').trim().toLowerCase();
-      if (normOrg && Object.prototype.hasOwnProperty.call(get().managedOrgIds, normOrg)) {
+      if (normOrg && Object.prototype.hasOwnProperty.call(managedOrgIds, normOrg)) {
         throw new Error(
           `MANAGED_ORG_IMMUTABLE: Organization "${normOrg}" is managed by MDM/signed config and cannot be modified by QR or manual pairing.`,
+        );
+      }
+      const existingAtUrl = get().pairedCells.find((c) => c.apiBaseUrl === cell.apiBaseUrl);
+      const existingOrg = (existingAtUrl?.orgId ?? '').trim().toLowerCase();
+      if (existingOrg && Object.prototype.hasOwnProperty.call(managedOrgIds, existingOrg)) {
+        throw new Error(
+          `MANAGED_ORG_IMMUTABLE: Cell at "${cell.apiBaseUrl}" belongs to managed organization "${existingOrg}" and cannot be overwritten by QR or manual pairing.`,
         );
       }
     }
@@ -218,11 +233,20 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       if (get().orgPolicy.lockOrgConfig === true) {
         throw new Error('MDM_LOCKED: Manual cell pairing is disabled by organization MDM policy.');
       }
+      const managedOrgIds = get().managedOrgIds;
+      const existingByUrl = new Map(get().pairedCells.map((c) => [c.apiBaseUrl, c]));
       for (const cell of cells) {
         const normOrg = (cell.orgId ?? '').trim().toLowerCase();
-        if (normOrg && Object.prototype.hasOwnProperty.call(get().managedOrgIds, normOrg)) {
+        if (normOrg && Object.prototype.hasOwnProperty.call(managedOrgIds, normOrg)) {
           throw new Error(
             `MANAGED_ORG_IMMUTABLE: Organization "${normOrg}" is managed by MDM/signed config and cannot be modified by QR or manual pairing.`,
+          );
+        }
+        const existingAtUrl = existingByUrl.get(cell.apiBaseUrl);
+        const existingOrg = (existingAtUrl?.orgId ?? '').trim().toLowerCase();
+        if (existingOrg && Object.prototype.hasOwnProperty.call(managedOrgIds, existingOrg)) {
+          throw new Error(
+            `MANAGED_ORG_IMMUTABLE: Cell at "${cell.apiBaseUrl}" belongs to managed organization "${existingOrg}" and cannot be overwritten by QR or manual pairing.`,
           );
         }
       }
@@ -399,6 +423,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   },
 
   enterDemoMode(queryClient) {
+    if (get().orgPolicy.lockOrgConfig === true) {
+      throw new Error('MDM_LOCKED: Offline Demo Mode is disabled by organization MDM policy.');
+    }
     void queryClient.cancelQueries();
     queryClient.clear();
     useUIStore.getState().resetTransientState();
@@ -582,8 +609,16 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     });
   },
 
+  setMdmStatus(status) {
+    set({ mdmStatus: status });
+  },
+
   setMdmBootstrapError(err) {
     set({ mdmBootstrapError: err });
+  },
+
+  setSkippedModules(entries) {
+    set({ skippedModules: [...entries] });
   },
 
   applyManagedOrgCells(orgId, source, nextCellsForOrg, queryClient, activateCellUrl = null) {
@@ -644,19 +679,21 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     nextManaged[normOrg] = source;
 
     const activeChanged = nextActive !== state.activeCellUrl;
-    if (activeChanged || removedCells.length > 0 || rotatedCells.length > 0) {
+    const activeRotated = rotatedCells.some((c) => c.apiBaseUrl === state.activeCellUrl);
+    const activeInvalidated = activeChanged || activeRotated;
+    if (activeInvalidated || removedCells.length > 0 || rotatedCells.length > 0) {
       void queryClient.cancelQueries();
       queryClient.clear();
     }
-    if (activeChanged) {
+    if (activeInvalidated) {
       useUIStore.getState().resetTransientState();
     }
 
     set((s) => ({
       pairedCells: nextCells,
       activeCellUrl: nextActive,
-      principalId: activeChanged ? null : s.principalId,
-      sessionEpoch: activeChanged ? s.sessionEpoch + 1 : s.sessionEpoch,
+      principalId: activeInvalidated ? null : s.principalId,
+      sessionEpoch: activeInvalidated ? s.sessionEpoch + 1 : s.sessionEpoch,
       cellsRevision: s.cellsRevision + 1,
       managedOrgIds: nextManaged,
       errorsByKey: nextErrors,

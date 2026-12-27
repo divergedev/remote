@@ -23,6 +23,7 @@ export function ModuleHubScreen() {
   );
   const moduleAuthStatus = useSessionStore((s) => s.moduleAuthStatus);
   const setModuleAuthStatus = useSessionStore((s) => s.setModuleAuthStatus);
+  const skippedModules = useSessionStore((s) => s.skippedModules);
   const [manifests, setManifests] = useState<Record<string, ManifestResponse>>({});
   const [tick, setTick] = useState(0);
 
@@ -81,7 +82,9 @@ export function ModuleHubScreen() {
       style={[styles.container, { backgroundColor: theme.bg }]}
       contentContainerStyle={styles.content}
     >
-      <Text style={[styles.heading, { color: theme.text }]}>Modules</Text>
+      <Text accessibilityRole="header" style={[styles.heading, { color: theme.text }]}>
+        Modules
+      </Text>
       <Text style={[styles.subtitle, { color: theme.textMuted }]}>
         Declarative extensions bound to {activeCell ? sanitizeDisplayText(activeCell.displayName) : 'no active cell'}.
       </Text>
@@ -176,6 +179,59 @@ export function ModuleHubScreen() {
           );
         })
       )}
+
+      {skippedModules.length > 0 ? (
+        <View
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.warn }]}
+        >
+          <Text accessibilityRole="header" style={[styles.emptyTitle, { color: theme.text }]}>
+            Skipped Modules
+          </Text>
+          {skippedModules.map((entry, idx) => (
+            <View key={`${entry.moduleId}-${idx}`} style={styles.skippedRow}>
+              <View style={styles.cardHeader}>
+                <Text style={[styles.meta, { color: theme.text, fontWeight: '700' }]}>
+                  {sanitizeDisplayText(entry.moduleId)}
+                </Text>
+                <View
+                  style={[
+                    styles.statusPill,
+                    {
+                      backgroundColor:
+                        entry.category === 'policy_blocked'
+                          ? theme.dangerBg
+                          : theme.warnBg,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statusText,
+                      {
+                        color:
+                          entry.category === 'policy_blocked'
+                            ? theme.dangerText
+                            : theme.warnText,
+                      },
+                    ]}
+                  >
+                    {entry.category === 'policy_blocked'
+                      ? 'Blocked by organization policy'
+                      : entry.category === 'unreachable'
+                        ? 'Temporarily unreachable'
+                        : 'Invalid configuration'}
+                  </Text>
+                </View>
+              </View>
+              <Text style={[styles.meta, { color: theme.textMuted }]}>
+                {sanitizeDisplayText(entry.reason)}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -264,5 +320,9 @@ const styles = StyleSheet.create({
   sunsetText: {
     fontSize: 12,
     fontWeight: '600',
+  },
+  skippedRow: {
+    gap: 4,
+    paddingTop: 6,
   },
 });

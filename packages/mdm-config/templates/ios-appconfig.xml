@@ -35,10 +35,10 @@
       </defaultValue>
     </boolean>
     <string keyName="allowedModuleOriginsJson">
-      <defaultValue>[]</defaultValue>
+      <defaultValue></defaultValue>
     </string>
     <string keyName="maxContextScopesJson">
-      <defaultValue>[]</defaultValue>
+      <defaultValue></defaultValue>
     </string>
     <integer keyName="maxDataTier">
       <defaultValue>
@@ -73,9 +73,11 @@
     </field>
     <field keyName="allowedModuleOriginsJson" type="input">
       <label><language value="en-US">Allowed Module Origins Ceiling (JSON array)</language></label>
+      <description><language value="en-US">Empty = unset (no additional ceiling); "[]" = explicit deny-all.</language></description>
     </field>
     <field keyName="maxContextScopesJson" type="input">
       <label><language value="en-US">Max SlotContext Scopes (JSON array: repo_path, branch)</language></label>
+      <description><language value="en-US">Empty = unset (no additional ceiling); "[]" = explicit deny-all.</language></description>
     </field>
     <field keyName="maxDataTier" type="input">
       <label><language value="en-US">Max Module Data Tier (0..3)</language></label>

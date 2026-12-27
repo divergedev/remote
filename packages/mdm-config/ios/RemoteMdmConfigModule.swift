@@ -7,7 +7,15 @@ private let kManagedConfigKey = "com.apple.configuration.managed"
 
 public final class RemoteMdmConfigModule: Module {
   private var observer: NSObjectProtocol?
+  private let snapshotLock = NSLock()
   private var lastSnapshotJSON: String = ""
+
+  deinit {
+    if let obs = observer {
+      NotificationCenter.default.removeObserver(obs)
+      observer = nil
+    }
+  }
 
   public func definition() -> ModuleDefinition {
     Name("RemoteMdmConfig")
@@ -15,6 +23,9 @@ public final class RemoteMdmConfigModule: Module {
     Events("onManagedConfigChanged")
 
     OnStartObserving {
+      if self.observer != nil {
+        return
+      }
       self.observer = NotificationCenter.default.addObserver(
         forName: UserDefaults.didChangeNotification,
         object: nil,
@@ -23,10 +34,18 @@ public final class RemoteMdmConfigModule: Module {
         guard let self = self else { return }
         let dict = self.readManagedDictionary()
         let nextJSON = self.canonicalSnapshot(dict)
-        if nextJSON != self.lastSnapshotJSON {
-          self.lastSnapshotJSON = nextJSON
+        let changed: Bool = {
+          self.snapshotLock.lock()
+          defer { self.snapshotLock.unlock() }
+          if nextJSON != self.lastSnapshotJSON {
+            self.lastSnapshotJSON = nextJSON
+            return true
+          }
+          return false
+        }()
+        if changed {
           self.sendEvent("onManagedConfigChanged", [
-            "config": dict as Any
+            "config": dict ?? NSNull()
           ])
         }
       }
@@ -41,7 +60,10 @@ public final class RemoteMdmConfigModule: Module {
 
     Function("getManagedConfig") { () -> [String: Any]? in
       let dict = self.readManagedDictionary()
-      self.lastSnapshotJSON = self.canonicalSnapshot(dict)
+      let nextJSON = self.canonicalSnapshot(dict)
+      self.snapshotLock.lock()
+      self.lastSnapshotJSON = nextJSON
+      self.snapshotLock.unlock()
       return dict
     }
 
@@ -81,14 +103,35 @@ public final class RemoteMdmConfigModule: Module {
     return str
   }
 
+  private static func base64UrlValue(_ byte: UInt8) -> Int? {
+    if byte >= 65 && byte <= 90 { return Int(byte - 65) }       // A-Z
+    if byte >= 97 && byte <= 122 { return Int(byte - 97 + 26) } // a-z
+    if byte >= 48 && byte <= 57 { return Int(byte - 48 + 52) }  // 0-9
+    if byte == 45 { return 62 }                                  // -
+    if byte == 95 { return 63 }                                  // _
+    return nil
+  }
+
   private static func decodeBase64Url(_ raw: String) -> Data? {
-    var b64 = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !raw.isEmpty else {
+      return nil
+    }
+    var lastVal = 0
+    for byte in raw.utf8 {
+      guard let v = base64UrlValue(byte) else {
+        return nil
+      }
+      lastVal = v
+    }
+    var b64 = raw
       .replacingOccurrences(of: "-", with: "+")
       .replacingOccurrences(of: "_", with: "/")
     let rem = b64.count % 4
     if rem == 2 {
+      if (lastVal & 0x0f) != 0 { return nil }
       b64.append("==")
     } else if rem == 3 {
+      if (lastVal & 0x03) != 0 { return nil }
       b64.append("=")
     } else if rem == 1 {
       return nil

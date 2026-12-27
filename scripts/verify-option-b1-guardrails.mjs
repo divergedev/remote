@@ -25,13 +25,34 @@ assert(policy.managedMode?.forbidP12KeyCustody === true, 'forbidP12KeyCustody mu
 assert(policy.managedMode?.forbidApnsP8Custody === true, 'forbidApnsP8Custody must be true');
 assert(policy.managedMode?.forbidPersonalPlayAccounts === true, 'forbidPersonalPlayAccounts must be true');
 assert(
-  Array.isArray(policy.managedMode?.forbiddenAppleKeyRoles) &&
-    policy.managedMode.forbiddenAppleKeyRoles.includes('APP_MANAGER'),
-  'forbiddenAppleKeyRoles must include APP_MANAGER',
+  Array.isArray(policy.managedMode?.allowedAppleKeyRoles) &&
+    policy.managedMode.allowedAppleKeyRoles.length === 1 &&
+    policy.managedMode.allowedAppleKeyRoles[0] === 'DEVELOPER',
+  'allowedAppleKeyRoles must be strictly [DEVELOPER]',
+);
+for (const role of ['APP_MANAGER', 'ADMIN', 'ACCOUNT_HOLDER']) {
+  assert(
+    Array.isArray(policy.managedMode?.forbiddenAppleKeyRoles) &&
+      policy.managedMode.forbiddenAppleKeyRoles.includes(role),
+    `forbiddenAppleKeyRoles must include ${role}`,
+  );
+}
+assert(
+  policy.managedMode?.requireVerifiedOrganizationPlayConsoleOrEmmIframe === true,
+  'requireVerifiedOrganizationPlayConsoleOrEmmIframe must be true',
+);
+assert(
+  policy.managedMode?.requirePlayAppSigningKeySha256Pin === true,
+  'requirePlayAppSigningKeySha256Pin must be true',
+);
+assert(
+  policy.managedMode?.testFlightBetaOnlyMaxDays === 90,
+  'testFlightBetaOnlyMaxDays must be 90',
 );
 assert(policy.binaryInvariants?.minIosDeploymentTarget === '17.4', 'minIosDeploymentTarget must be 17.4');
 assert(policy.binaryInvariants?.minAndroidSdk === 31, 'minAndroidSdk must be 31');
 assert(policy.binaryInvariants?.requireWebCredentials === true, 'requireWebCredentials must be true');
+assert(policy.binaryInvariants?.requireDemoModeForAbmReview === true, 'requireDemoModeForAbmReview must be true');
 assert(policy.binaryInvariants?.forbidExpoUpdates === true, 'forbidExpoUpdates must be true');
 assert(policy.binaryInvariants?.requireMdmConfigPlugin === true, 'requireMdmConfigPlugin must be true');
 
@@ -58,9 +79,32 @@ for (const rel of [
   assert(fs.existsSync(full) && fs.readFileSync(full, 'utf8').trim().length > 0, `Missing or empty ${rel}`);
 }
 
-// 4. Validate zero expo-updates in packages/mdm-config
+// 4. Validate zero expo-updates in packages/mdm-config, Ruby podspec comment, and app dependency
 const mdmPkg = read('packages/mdm-config/package.json');
 assert(!mdmPkg.includes('expo-updates'), 'packages/mdm-config must never depend on expo-updates');
+const remoteAppPkg = JSON.parse(read('apps/remote/package.json'));
+assert(
+  Boolean(remoteAppPkg.dependencies?.['@divergedev/remote-mdm-config']),
+  'apps/remote/package.json must declare @divergedev/remote-mdm-config in dependencies for autolinking',
+);
+const podspec = read('packages/mdm-config/ios/RemoteMdmConfig.podspec');
+assert(!podspec.startsWith('//') && podspec.startsWith('#'), 'RemoteMdmConfig.podspec must use Ruby # comment syntax');
+
+// 4b. Validate B1-Sovereign workflow injection & provenance guardrails
+const ghaSign = read('deploy/option-b1/b1-sovereign-sign.yml');
+assert(!ghaSign.includes('id-token: write'), 'b1-sovereign-sign.yml must not request unused id-token: write');
+assert(ghaSign.includes("--proto '=https' --tlsv1.2"), 'b1-sovereign-sign.yml must enforce HTTPS TLS 1.2+ in curl');
+assert(ghaSign.includes('--repo divergedev/remote'), 'b1-sovereign-sign.yml must pin --repo divergedev/remote');
+assert(
+  !/^\s*(?:curl|echo|printf|gh|xcodebuild|jarsigner|tar).*?\$\{\{\s*inputs\./m.test(ghaSign),
+  'b1-sovereign-sign.yml must pass inputs via env: rather than interpolating inside shell commands',
+);
+const gitlabSign = read('deploy/option-b1/b1-sovereign-gitlab.yml');
+assert(gitlabSign.includes("--proto '=https' --tlsv1.2"), 'b1-sovereign-gitlab.yml must enforce HTTPS TLS 1.2+ in curl');
+assert(
+  gitlabSign.includes('--certificate-identity-regexp'),
+  'b1-sovereign-gitlab.yml must pin --certificate-identity-regexp in cosign verification',
+);
 
 // 5. Validate all 4 Full Trust Pack docs exist
 for (const doc of [

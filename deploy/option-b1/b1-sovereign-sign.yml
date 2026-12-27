@@ -19,27 +19,56 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   sign:
     runs-on: macos-15
     steps:
       - name: Download unsigned artifact & verify SHA-256 + SLSA provenance
+        env:
+          ARTIFACT_URL: ${{ inputs.artifact_url }}
+          EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+          TARGET_PLATFORM: ${{ inputs.platform }}
         run: |
-          curl -fsSL "${{ inputs.artifact_url }}" -o unsigned.bundle
-          echo "${{ inputs.expected_sha256 }}  unsigned.bundle" | shasum -a 256 -c -
-          gh attestation verify unsigned.bundle --owner divergedev
+          set -euo pipefail
+          case "${ARTIFACT_URL}" in
+            https://*) ;;
+            *) echo "ARTIFACT_URL must use https://" >&2; exit 1 ;;
+          esac
+          if ! printf '%s' "${EXPECTED_SHA256}" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "EXPECTED_SHA256 must be a 64-character lowercase hex digest" >&2
+            exit 1
+          fi
+          curl --proto '=https' --tlsv1.2 -fsSL "${ARTIFACT_URL}" -o unsigned.bundle
+          printf '%s  unsigned.bundle\n' "${EXPECTED_SHA256}" | shasum -a 256 -c -
+          gh attestation verify unsigned.bundle --repo divergedev/remote
+          if [ "${TARGET_PLATFORM}" = "ios" ]; then
+            tar -xzf unsigned.bundle -C .
+            test -d unsigned.xcarchive
+          elif [ "${TARGET_PLATFORM}" = "android" ]; then
+            cp unsigned.bundle unsigned.aab
+          else
+            echo "TARGET_PLATFORM must be ios or android" >&2
+            exit 1
+          fi
       - name: Sign with customer-owned key & publish (iOS)
         if: inputs.platform == 'ios'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
+          set -euo pipefail
           xcodebuild -exportArchive -archivePath unsigned.xcarchive \
             -exportOptionsPlist ExportOptions.plist -exportPath dist/ios
           xcrun altool --upload-app --type ios --file dist/ios/*.ipa \
-            --apiKey "${{ secrets.ASC_KEY_ID }}" --apiIssuer "${{ secrets.ASC_ISSUER_ID }}"
+            --apiKey "${ASC_KEY_ID}" --apiIssuer "${ASC_ISSUER_ID}"
       - name: Sign with customer-owned upload key (Android)
         if: inputs.platform == 'android'
+        env:
+          ANDROID_UPLOAD_KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE }}
+          ANDROID_UPLOAD_ALIAS: ${{ secrets.ANDROID_UPLOAD_ALIAS }}
         run: |
+          set -euo pipefail
           jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
-            -keystore "${{ secrets.ANDROID_UPLOAD_KEYSTORE }}" \
-            unsigned.bundle "${{ secrets.ANDROID_UPLOAD_ALIAS }}"
+            -keystore "${ANDROID_UPLOAD_KEYSTORE}" \
+            unsigned.aab "${ANDROID_UPLOAD_ALIAS}"

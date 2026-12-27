@@ -5,7 +5,7 @@ export interface NativeMdmConfigModule {
     pubKeyBase64Url: string,
     messageBase64: string,
     signatureBase64Url: string,
-  ): boolean;
+  ): boolean | null;
   addListener?(
     eventName: 'onManagedConfigChanged',
     listener: (payload: { config?: Record<string, unknown> | null }) => void,

@@ -8,11 +8,21 @@ const { withAndroidManifest, withDangerousMod } = require('@expo/config-plugins'
 const RESTRICTIONS_META_NAME = 'android.content.APP_RESTRICTIONS';
 const RESTRICTIONS_RESOURCE = '@xml/app_restrictions';
 
-function withRemoteMdmConfig(config) {
+// Note: iOS reads com.apple.configuration.managed directly via NSUserDefaults and
+// registers RemotePrivacyCurtainSubscriber through expo-module.config.json
+// appDelegateSubscribers, so only Android manifest/resource mutation is needed here.
+function withRemoteMdmConfig(config, options = {}) {
   config = withDangerousMod(config, [
     'android',
     async (modConfig) => {
-      const templatePath = path.resolve(__dirname, '../templates/android-app-restrictions.xml');
+      const templatePath = options.restrictionsXmlPath
+        ? path.resolve(modConfig.modRequest.projectRoot, options.restrictionsXmlPath)
+        : path.resolve(__dirname, '../templates/android-app-restrictions.xml');
+      if (!fs.existsSync(templatePath)) {
+        throw new Error(
+          `[@divergedev/remote-mdm-config] Android app restrictions XML not found at "${templatePath}".`,
+        );
+      }
       const targetDir = path.join(
         modConfig.modRequest.platformProjectRoot,
         'app/src/main/res/xml',
@@ -32,19 +42,15 @@ function withRemoteMdmConfig(config) {
     if (!Array.isArray(app['meta-data'])) {
       app['meta-data'] = [];
     }
-    const existing = app['meta-data'].find(
-      (entry) => entry?.$?.['android:name'] === RESTRICTIONS_META_NAME,
+    app['meta-data'] = app['meta-data'].filter(
+      (entry) => entry?.$?.['android:name'] !== RESTRICTIONS_META_NAME,
     );
-    if (existing) {
-      existing.$['android:resource'] = RESTRICTIONS_RESOURCE;
-    } else {
-      app['meta-data'].push({
-        $: {
-          'android:name': RESTRICTIONS_META_NAME,
-          'android:resource': RESTRICTIONS_RESOURCE,
-        },
-      });
-    }
+    app['meta-data'].push({
+      $: {
+        'android:name': RESTRICTIONS_META_NAME,
+        'android:resource': RESTRICTIONS_RESOURCE,
+      },
+    });
     return modConfig;
   });
 

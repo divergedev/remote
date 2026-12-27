@@ -191,7 +191,7 @@ export function TabsLayout() {
         ]}
       >
         <View style={styles.headerLeft}>
-          <Text style={[styles.brand, { color: theme.text }]} numberOfLines={1}>
+          <Text accessibilityRole="header" style={[styles.brand, { color: theme.text }]} numberOfLines={1}>
             {appName}
           </Text>
           <CellSwitcher

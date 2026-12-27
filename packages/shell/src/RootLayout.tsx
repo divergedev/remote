@@ -8,6 +8,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import {
   applyManagedOrgConfig,
   createRemoteQueryClient,
+  extractDefensiveMdmLockPolicy,
   fetchAndVerifySignedOrgConfig,
   parseRawManagedAppConfig,
   PrivacyVeil,
@@ -63,10 +64,16 @@ function RemoteShellInner() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { appName } = useRemoteApp();
+  const registry = usePluginRegistry();
   const queryClient = useMemo(() => createRemoteQueryClient(), []);
   const [deepLinkError, setDeepLinkError] = useState<string | null>(null);
   const [contextNotice, setContextNotice] = useState<string | null>(null);
+  const [biometricError, setBiometricError] = useState<string | null>(null);
+  const [showMdmDetails, setShowMdmDetails] = useState(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mdmRunIdRef = useRef(0);
+  const coldStartBiometricEvaluatedRef = useRef(false);
+  const reconcileMdmRef = useRef<((raw: RawManagedAppConfig | null, isLiveUpdate: boolean) => Promise<void>) | null>(null);
 
   const activeCellUrl = useSessionStore((s) => s.activeCellUrl);
   const sessionEpoch = useSessionStore((s) => s.sessionEpoch);
@@ -74,10 +81,12 @@ function RemoteShellInner() {
   const setStoreContextNotice = useSessionStore((s) => s.setContextNotice);
   const privacyVeilVisible = useSessionStore((s) => s.privacyVeilVisible);
   const biometricLocked = useSessionStore((s) => s.biometricLocked);
+  const mdmStatus = useSessionStore((s) => s.mdmStatus);
   const mdmBootstrapError = useSessionStore((s) => s.mdmBootstrapError);
   const markBackgrounded = useSessionStore((s) => s.markBackgrounded);
   const markForegrounded = useSessionStore((s) => s.markForegrounded);
   const setBiometricLocked = useSessionStore((s) => s.setBiometricLocked);
+  const signOut = useSessionStore((s) => s.signOut);
 
   const showContextNotice = (msg: string) => {
     setContextNotice(msg);
@@ -114,23 +123,34 @@ function RemoteShellInner() {
     }
     let cancelled = false;
 
-    const reconcileMdm = async (raw: RawManagedAppConfig | null) => {
+    const reconcileMdm = async (raw: RawManagedAppConfig | null, isLiveUpdate: boolean) => {
       if (!raw || cancelled) {
         return;
       }
+      const runId = ++mdmRunIdRef.current;
+      const isStale = () => cancelled || mdmRunIdRef.current !== runId;
       const store = useSessionStore.getState();
+      store.setMdmStatus('loading');
       try {
         const parsed = parseRawManagedAppConfig(raw, { isDev: __DEV__ });
+        if (isStale()) {
+          return;
+        }
         store.setMdmPolicy(parsed.policy);
+        const effectiveRequireFips = Boolean(
+          parsed.policy.requireFipsNativeCrypto ||
+            useSessionStore.getState().orgPolicy.requireFipsNativeCrypto,
+        );
         if (parsed.configUrl) {
           const verified = await fetchAndVerifySignedOrgConfig({
             expectedConfigUrl: parsed.configUrl,
             pinnedKeys: parsed.pinnedKeys,
-            requireFipsNativeCrypto: parsed.policy.requireFipsNativeCrypto,
+            requireFipsNativeCrypto: effectiveRequireFips,
             nativeVerifier: verifyEd25519Native,
+            commitSerial: false,
             isDev: __DEV__,
           });
-          if (cancelled) {
+          if (isStale()) {
             return;
           }
           await applyManagedOrgConfig({
@@ -139,13 +159,33 @@ function RemoteShellInner() {
             queryClient,
             mdmPolicy: parsed.policy,
             validationOpts: { isDev: __DEV__ },
+            announceUpdate: isLiveUpdate,
+            onUnpairCell: async (cell) => {
+              await Promise.allSettled(
+                registry.getPlugins().map((plugin) => plugin.onCellUnpair?.(cell)),
+              );
+            },
           });
+          if (isStale()) {
+            return;
+          }
+          await verified.commitSerial();
         }
-        if (!cancelled) {
+        if (!isStale()) {
           store.setMdmBootstrapError(null);
+          store.setMdmStatus('ready');
+          if (!coldStartBiometricEvaluatedRef.current) {
+            coldStartBiometricEvaluatedRef.current = true;
+            const latest = useSessionStore.getState();
+            if (latest.orgPolicy.requireBiometricUnlock === true && latest.pairedCells.length > 0) {
+              latest.setBiometricLocked(true);
+            }
+          }
         }
       } catch (err) {
-        if (!cancelled) {
+        if (!isStale()) {
+          store.setMdmPolicy(extractDefensiveMdmLockPolicy(raw));
+          store.setMdmStatus('error');
           store.setMdmBootstrapError(
             err instanceof Error ? err.message : 'MDM managed configuration verification failed.',
           );
@@ -153,15 +193,17 @@ function RemoteShellInner() {
       }
     };
 
-    void reconcileMdm(getManagedAppConfig());
+    reconcileMdmRef.current = reconcileMdm;
+    void reconcileMdm(getManagedAppConfig(), false);
     const unsub = subscribeManagedAppConfig((nextRaw) => {
-      void reconcileMdm(nextRaw);
+      void reconcileMdm(nextRaw, true);
     });
     return () => {
       cancelled = true;
+      reconcileMdmRef.current = null;
       unsub();
     };
-  }, [queryClient]);
+  }, [queryClient, registry]);
 
   useEffect(() => {
     if (Platform.OS === 'web') {
@@ -278,9 +320,12 @@ function RemoteShellInner() {
       if (!hasHw || !enrolled) {
         if (useSessionStore.getState().orgPolicy.requireBiometricUnlock) {
           setBiometricLocked(true);
-          showContextNotice('Biometric unlock is required by your organization policy.');
+          setBiometricError(
+            'Biometric unlock is required by your organization policy. Enroll Face ID, Touch ID, or a device biometric lock in Device Settings, or sign out and contact IT.',
+          );
           return;
         }
+        setBiometricError(null);
         setBiometricLocked(false);
         return;
       }
@@ -288,6 +333,7 @@ function RemoteShellInner() {
         promptMessage: `Unlock ${appName}`,
       });
       if (result.success) {
+        setBiometricError(null);
         setBiometricLocked(false);
       }
     } catch {
@@ -320,21 +366,81 @@ function RemoteShellInner() {
           <View
             accessibilityRole="alert"
             accessibilityLiveRegion="assertive"
+            style={[styles.mdmGateOverlay, { backgroundColor: theme.bg }]}
+          >
+            <Text accessibilityRole="header" style={[styles.mdmGateTitle, { color: theme.text }]}>
+              Organization Configuration Unavailable
+            </Text>
+            <Text style={[styles.mdmGateSubtitle, { color: theme.textMuted }]}>
+              This device could not verify your organization&apos;s managed configuration. Access is
+              paused to protect organization data. Contact your IT administrator if this persists.
+            </Text>
+            <View
+              style={[
+                styles.mdmGateActions,
+              ]}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading organization configuration"
+                onPress={() => {
+                  void reconcileMdmRef.current?.(getManagedAppConfig(), false);
+                }}
+                style={[styles.mdmGatePrimaryBtn, { backgroundColor: theme.primary }]}
+              >
+                <Text style={[styles.mdmGatePrimaryBtnText, { color: theme.primaryText }]}>
+                  Retry
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  showMdmDetails ? 'Hide technical details' : 'Show technical details'
+                }
+                onPress={() => setShowMdmDetails((prev) => !prev)}
+                style={[
+                  styles.mdmGateSecondaryBtn,
+                  { borderColor: theme.border, backgroundColor: theme.surface },
+                ]}
+              >
+                <Text style={[styles.mdmGateSecondaryBtnText, { color: theme.text }]}>
+                  {showMdmDetails ? 'Hide technical details' : 'Show technical details'}
+                </Text>
+              </Pressable>
+            </View>
+            {showMdmDetails ? (
+              <View
+                style={[
+                  styles.mdmDetailsBox,
+                  { backgroundColor: theme.dangerBg, borderColor: theme.danger },
+                ]}
+              >
+                <Text style={[styles.mdmDetailsText, { color: theme.dangerText }]}>
+                  {mdmBootstrapError}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+        {mdmStatus === 'loading' && !mdmBootstrapError && !deepLinkError ? (
+          <View
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
             style={[
               styles.deepLinkToast,
               {
                 bottom: toastBottom,
-                backgroundColor: theme.dangerBg,
-                borderColor: theme.danger,
+                backgroundColor: theme.surfaceAlt,
+                borderColor: theme.primary,
               },
             ]}
           >
-            <Text numberOfLines={3} style={[styles.deepLinkToastText, { color: theme.dangerText }]}>
-              MDM policy error (fail-closed): {mdmBootstrapError}
+            <Text style={[styles.deepLinkToastText, { color: theme.text }]}>
+              Syncing organization configuration…
             </Text>
           </View>
         ) : null}
-        {(contextNotice || storeContextNotice) && !deepLinkError && !mdmBootstrapError ? (
+        {(contextNotice || storeContextNotice) && !deepLinkError && !mdmBootstrapError && mdmStatus !== 'loading' ? (
           <View
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
@@ -363,9 +469,10 @@ function RemoteShellInner() {
             </Pressable>
           </View>
         ) : null}
-        {deepLinkError ? (
+        {deepLinkError && !mdmBootstrapError ? (
           <View
             accessibilityRole="alert"
+            accessibilityLiveRegion="assertive"
             style={[
               styles.deepLinkToast,
               {
@@ -397,6 +504,18 @@ function RemoteShellInner() {
           visible={privacyVeilVisible}
           locked={biometricLocked}
           onUnlock={handleUnlock}
+          appName={appName}
+          lockReason={biometricError ? 'Biometric enrollment required.' : null}
+          errorMessage={biometricError}
+          onOpenSettings={() => {
+            if (typeof Linking.openSettings === 'function') {
+              void Linking.openSettings();
+            }
+          }}
+          onSignOut={async () => {
+            setBiometricError(null);
+            await signOut(queryClient);
+          }}
         />
       </View>
     </QueryClientProvider>
@@ -444,11 +563,76 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   deepLinkDismiss: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    minHeight: 44,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    justifyContent: 'center',
   },
   deepLinkDismissText: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  mdmGateOverlay: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 9998,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    gap: 14,
+  },
+  mdmGateTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  mdmGateSubtitle: {
+    fontSize: 14,
+    lineHeight: 21,
+    textAlign: 'center',
+    maxWidth: 440,
+  },
+  mdmGateActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 10,
+    marginTop: 4,
+  },
+  mdmGatePrimaryBtn: {
+    minHeight: 44,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  mdmGatePrimaryBtnText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  mdmGateSecondaryBtn: {
+    minHeight: 44,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  mdmGateSecondaryBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  mdmDetailsBox: {
+    maxWidth: 460,
+    width: '100%',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+  },
+  mdmDetailsText: {
+    fontSize: 12,
+    lineHeight: 18,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
   },
 });

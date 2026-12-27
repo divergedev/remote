@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { RawManagedAppConfig } from '@divergedev/remote-mdm-config';
-import { normalizeOriginUrl, type PairingValidationOptions } from '../api/pairing.ts';
-import type { ModuleContextScope, OrgPolicy } from '../types/cell.ts';
-import { decodeBase64Url } from '../utils/ed25519.ts';
-import type { PinnedEd25519Key } from './signed-config.ts';
+import { normalizeOriginUrl, type PairingValidationOptions } from '../api/pairing';
+import type { ModuleContextScope, OrgPolicy } from '../types/cell';
+import { decodeBase64Url } from '../utils/ed25519';
+import type { PinnedEd25519Key } from './signed-config';
 
 export interface ParsedManagedAppConfig {
   configUrl?: string;
@@ -11,9 +11,9 @@ export interface ParsedManagedAppConfig {
   policy: OrgPolicy;
 }
 
-function parseJsonArray<T>(raw: unknown, field: string): T[] {
-  if (raw === undefined || raw === null || raw === '') {
-    return [];
+function parseOptionalJsonArray<T>(raw: unknown, field: string): T[] | undefined {
+  if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) {
+    return undefined;
   }
   if (typeof raw !== 'string') {
     throw new Error(`MDM field "${field}" must be a JSON array string.`);
@@ -30,6 +30,23 @@ function parseJsonArray<T>(raw: unknown, field: string): T[] {
   return parsed as T[];
 }
 
+/**
+ * Defensively extracts restrictive boolean MDM flags without throwing so a
+ * malformed secondary field never drops OS MDM lockdown (fail-closed).
+ */
+export function extractDefensiveMdmLockPolicy(raw: RawManagedAppConfig | null): OrgPolicy {
+  const out: OrgPolicy = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return out;
+  }
+  out.lockOrgConfig = true;
+  if (raw.requireBiometricUnlock === true) out.requireBiometricUnlock = true;
+  if (raw.requireFipsNativeCrypto === true) out.requireFipsNativeCrypto = true;
+  if (raw.disableClipboard === true) out.disableClipboard = true;
+  if (raw.disableExternalLinks === true) out.disableExternalLinks = true;
+  return out;
+}
+
 export function parseRawManagedAppConfig(
   raw: RawManagedAppConfig,
   opts: PairingValidationOptions = {},
@@ -41,8 +58,8 @@ export function parseRawManagedAppConfig(
   if (typeof raw.disableClipboard === 'boolean') policy.disableClipboard = raw.disableClipboard;
   if (typeof raw.disableExternalLinks === 'boolean') policy.disableExternalLinks = raw.disableExternalLinks;
 
-  const rawOrigins = parseJsonArray<unknown>(raw.allowedModuleOriginsJson, 'allowedModuleOriginsJson');
-  if (rawOrigins.length > 0) {
+  const rawOrigins = parseOptionalJsonArray<unknown>(raw.allowedModuleOriginsJson, 'allowedModuleOriginsJson');
+  if (rawOrigins !== undefined) {
     policy.allowedModuleOrigins = rawOrigins.map((entry) => {
       if (typeof entry !== 'string') {
         throw new Error('MDM allowedModuleOriginsJson entries must be strings.');
@@ -51,8 +68,8 @@ export function parseRawManagedAppConfig(
     });
   }
 
-  const rawScopes = parseJsonArray<unknown>(raw.maxContextScopesJson, 'maxContextScopesJson');
-  if (rawScopes.length > 0) {
+  const rawScopes = parseOptionalJsonArray<unknown>(raw.maxContextScopesJson, 'maxContextScopesJson');
+  if (rawScopes !== undefined) {
     const out: ModuleContextScope[] = [];
     for (const s of rawScopes) {
       if (s !== 'repo_path' && s !== 'branch') {
@@ -71,7 +88,7 @@ export function parseRawManagedAppConfig(
   }
 
   const configUrl = typeof raw.configUrl === 'string' && raw.configUrl.trim() ? raw.configUrl.trim() : undefined;
-  const rawKeys = parseJsonArray<unknown>(raw.ed25519PublicKeysJson, 'ed25519PublicKeysJson');
+  const rawKeys = parseOptionalJsonArray<unknown>(raw.ed25519PublicKeysJson, 'ed25519PublicKeysJson') ?? [];
   const pinnedKeys: PinnedEd25519Key[] = rawKeys.map((item, idx) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
       throw new Error(`MDM ed25519PublicKeysJson[${idx}] must be an object.`);
@@ -139,7 +156,7 @@ export function computeEffectiveOrgPolicy(inputs: {
 
   let allowedModuleOrigins: string[] | undefined;
   for (const p of all) {
-    if (Array.isArray(p.allowedModuleOrigins) && p.allowedModuleOrigins.length > 0) {
+    if (Array.isArray(p.allowedModuleOrigins)) {
       const next = new Set(p.allowedModuleOrigins.map((o) => o.toLowerCase()));
       allowedModuleOrigins =
         allowedModuleOrigins === undefined

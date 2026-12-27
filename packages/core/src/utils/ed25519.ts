@@ -331,8 +331,12 @@ export function decodeBase64Url(raw: string): Uint8Array {
   if (!cleaned || !/^[A-Za-z0-9_-]+={0,2}$/.test(cleaned)) {
     throw new Error('Invalid base64url string.');
   }
+  if (cleaned.includes('=') && cleaned.length % 4 !== 0) {
+    throw new Error('Invalid base64url padding.');
+  }
   const stripped = cleaned.replace(/=+$/, '');
-  if (stripped.length % 4 === 1) {
+  const rem = stripped.length % 4;
+  if (rem === 1) {
     throw new Error('Invalid base64url length.');
   }
   const out: number[] = [];
@@ -343,6 +347,12 @@ export function decodeBase64Url(raw: string): Uint8Array {
     const c3 = i + 3 < stripped.length ? B64_CHARS.indexOf(stripped[i + 3].replace('-', '+').replace('_', '/')) : -1;
     if (c0 < 0 || c1 < 0 || (i + 2 < stripped.length && c2 < 0) || (i + 3 < stripped.length && c3 < 0)) {
       throw new Error('Invalid base64url character.');
+    }
+    if (c2 < 0 && (c1 & 0x0f) !== 0) {
+      throw new Error('Non-canonical base64url encoding.');
+    }
+    if (c2 >= 0 && c3 < 0 && (c2 & 0x03) !== 0) {
+      throw new Error('Non-canonical base64url encoding.');
     }
     const triplet = (c0 << 18) | (c1 << 12) | ((c2 < 0 ? 0 : c2) << 6) | (c3 < 0 ? 0 : c3);
     out.push((triplet >> 16) & 0xff);

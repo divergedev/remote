@@ -6,26 +6,26 @@ import UIKit
 /// iOS captures the app switcher snapshot (v2.2 §4.3).
 public final class RemotePrivacyCurtainSubscriber: ExpoAppDelegateSubscriber {
   private static let curtainTag = 0x524D4354 // "RMCT"
-  private weak var curtainView: UIView?
+  private var curtainGeneration: UInt64 = 0
 
   public func applicationWillResignActive(_ application: UIApplication) {
     let block = {
-      guard let window = Self.activeWindow(for: application) else { return }
-      if let existing = window.viewWithTag(Self.curtainTag) {
-        existing.isHidden = false
-        window.bringSubviewToFront(existing)
-        self.curtainView = existing
-        return
+      self.curtainGeneration &+= 1
+      for window in Self.foregroundWindows(for: application) {
+        if let existing = window.viewWithTag(Self.curtainTag) {
+          existing.isHidden = false
+          window.bringSubviewToFront(existing)
+          continue
+        }
+        let curtain = UIView(frame: window.bounds)
+        curtain.tag = Self.curtainTag
+        curtain.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        curtain.backgroundColor = .systemBackground
+        curtain.isAccessibilityElement = true
+        curtain.accessibilityLabel = "Session content hidden"
+        window.addSubview(curtain)
+        window.bringSubviewToFront(curtain)
       }
-      let curtain = UIView(frame: window.bounds)
-      curtain.tag = Self.curtainTag
-      curtain.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-      curtain.backgroundColor = .systemBackground
-      curtain.isAccessibilityElement = true
-      curtain.accessibilityLabel = "Session content hidden"
-      window.addSubview(curtain)
-      window.bringSubviewToFront(curtain)
-      self.curtainView = curtain
     }
     if Thread.isMainThread {
       block()
@@ -35,28 +35,38 @@ public final class RemotePrivacyCurtainSubscriber: ExpoAppDelegateSubscriber {
   }
 
   public func applicationDidBecomeActive(_ application: UIApplication) {
-    DispatchQueue.main.async { [weak self] in
-      if let view = self?.curtainView {
-        view.removeFromSuperview()
-        self?.curtainView = nil
+    let removeBlock = { [weak self] (expectedGen: UInt64) in
+      guard let self = self,
+            self.curtainGeneration == expectedGen,
+            application.applicationState == .active
+      else {
+        return
       }
-      if let window = Self.activeWindow(for: application),
-         let tagged = window.viewWithTag(Self.curtainTag) {
-        tagged.removeFromSuperview()
+      for scene in application.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+        for window in scene.windows {
+          window.viewWithTag(Self.curtainTag)?.removeFromSuperview()
+        }
+      }
+    }
+    if Thread.isMainThread {
+      let gen = self.curtainGeneration
+      DispatchQueue.main.async {
+        removeBlock(gen)
+      }
+    } else {
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self else { return }
+        removeBlock(self.curtainGeneration)
       }
     }
   }
 
-  private static func activeWindow(for application: UIApplication) -> UIWindow? {
+  private static func foregroundWindows(for application: UIApplication) -> [UIWindow] {
     let scenes = application.connectedScenes.compactMap { $0 as? UIWindowScene }
+    var windows: [UIWindow] = []
     for scene in scenes where scene.activationState == .foregroundActive || scene.activationState == .foregroundInactive {
-      if let key = scene.windows.first(where: { $0.isKeyWindow }) {
-        return key
-      }
-      if let first = scene.windows.first {
-        return first
-      }
+      windows.append(contentsOf: scene.windows)
     }
-    return nil
+    return windows
   }
 }

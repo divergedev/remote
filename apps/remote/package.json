@@ -20,6 +20,7 @@
     "@bufbuild/protobuf": "^2.12.1",
     "@connectrpc/connect": "^2.1.2",
     "@connectrpc/connect-web": "^2.1.2",
+    "@divergedev/remote-mdm-config": "0.1.0",
     "@tanstack/react-query": "^5.101.2",
     "expo": "~57.0.2",
     "expo-auth-session": "^57.0.2",

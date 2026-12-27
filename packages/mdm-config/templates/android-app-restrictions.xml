@@ -42,13 +42,15 @@
   <restriction
     android:key="allowedModuleOriginsJson"
     android:title="Allowed Module Origins Ceiling (JSON array)"
+    android:description="Empty = unset (no additional ceiling); [] = explicit deny-all."
     android:restrictionType="string"
-    android:defaultValue="[]" />
+    android:defaultValue="" />
   <restriction
     android:key="maxContextScopesJson"
     android:title="Max SlotContext Scopes (JSON array)"
+    android:description="Empty = unset (no additional ceiling); [] = explicit deny-all."
     android:restrictionType="string"
-    android:defaultValue="[]" />
+    android:defaultValue="" />
   <restriction
     android:key="maxDataTier"
     android:title="Max Module Data Tier (0..3)"

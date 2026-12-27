@@ -22,7 +22,7 @@ export interface MdmConfigProvider {
     pubKeyBase64Url: string,
     messageBase64: string,
     signatureBase64Url: string,
-  ): boolean;
+  ): boolean | null;
 }
 
 let testProvider: MdmConfigProvider | null = null;
@@ -98,7 +98,11 @@ export function verifyEd25519Native(
     return null;
   }
   try {
-    return Boolean(fn(bytesToBase64Url(pubKey), bytesToBase64(message), bytesToBase64Url(signature)));
+    const res = fn(bytesToBase64Url(pubKey), bytesToBase64(message), bytesToBase64Url(signature));
+    if (res === null || res === undefined) {
+      return null;
+    }
+    return Boolean(res);
   } catch {
     return false;
   }

@@ -6,9 +6,22 @@ stages: [verify_provenance, sign]
 verify_unsigned_artifact:
   stage: verify_provenance
   script:
-    - curl -fsSL "${UNSIGNED_ARTIFACT_URL}" -o unsigned.bundle
-    - echo "${EXPECTED_ARTIFACT_SHA256}  unsigned.bundle" | sha256sum -c -
-    - cosign verify-blob-attestation --certificate-oidc-issuer https://token.actions.githubusercontent.com unsigned.bundle
+    - |
+      set -eu
+      case "${UNSIGNED_ARTIFACT_URL}" in
+        https://*) ;;
+        *) echo "UNSIGNED_ARTIFACT_URL must use https://" >&2; exit 1 ;;
+      esac
+      if ! printf '%s' "${EXPECTED_ARTIFACT_SHA256}" | grep -Eq '^[0-9a-f]{64}$'; then
+        echo "EXPECTED_ARTIFACT_SHA256 must be a 64-character lowercase hex digest" >&2
+        exit 1
+      fi
+      curl --proto '=https' --tlsv1.2 -fsSL "${UNSIGNED_ARTIFACT_URL}" -o unsigned.bundle
+      printf '%s  unsigned.bundle\n' "${EXPECTED_ARTIFACT_SHA256}" | sha256sum -c -
+      cosign verify-blob-attestation \
+        --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+        --certificate-identity-regexp '^https://github\.com/divergedev/remote/\.github/workflows/' \
+        unsigned.bundle
   artifacts:
     paths: [unsigned.bundle]
     expire_in: 1 day
@@ -19,8 +32,15 @@ sign_customer_release:
   needs: [verify_unsigned_artifact]
   script:
     - |
+      set -eu
       if [ "${TARGET_PLATFORM}" = "android" ]; then
-        jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore "${ANDROID_UPLOAD_KEYSTORE}" unsigned.bundle "${ANDROID_UPLOAD_ALIAS}"
-      else
+        cp unsigned.bundle unsigned.aab
+        jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore "${ANDROID_UPLOAD_KEYSTORE}" unsigned.aab "${ANDROID_UPLOAD_ALIAS}"
+      elif [ "${TARGET_PLATFORM}" = "ios" ]; then
+        tar -xzf unsigned.bundle -C .
+        test -d unsigned.xcarchive
         xcodebuild -exportArchive -archivePath unsigned.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath dist/ios
+      else
+        echo "TARGET_PLATFORM must be ios or android" >&2
+        exit 1
       fi

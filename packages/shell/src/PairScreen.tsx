@@ -107,6 +107,7 @@ export function PairScreen() {
   const removeCell = useSessionStore((s) => s.removeCell);
   const demoMode = useSessionStore((s) => s.demoMode);
   const orgPolicy = useSessionStore((s) => s.orgPolicy);
+  const managedOrgIds = useSessionStore((s) => s.managedOrgIds);
   const mdmLocked = orgPolicy.lockOrgConfig === true;
   const enterDemoMode = useSessionStore((s) => s.enterDemoMode);
 
@@ -119,6 +120,10 @@ export function PairScreen() {
   const inFlightRef = useRef(false);
 
   const handleDiscover = async (raw: string) => {
+    if (useSessionStore.getState().orgPolicy.lockOrgConfig === true) {
+      setError('Manual pairing is disabled by organization MDM policy.');
+      return;
+    }
     if (inFlightRef.current) {
       return;
     }
@@ -190,6 +195,11 @@ export function PairScreen() {
   };
 
   const handleConfirmTrust = async () => {
+    if (useSessionStore.getState().orgPolicy.lockOrgConfig === true) {
+      setPendingTrust(null);
+      setError('Manual pairing is disabled by organization MDM policy.');
+      return;
+    }
     if (!pendingTrust || pendingTrust.cells.length === 0 || inFlightRef.current) {
       return;
     }
@@ -360,26 +370,33 @@ export function PairScreen() {
     }
   };
 
+  const discoverDisabled = mdmLocked || busy || !input.trim();
+  const scanDisabled = mdmLocked || busy;
+
   return (
     <ScrollView style={{ backgroundColor: theme.bg }} contentContainerStyle={styles.container}>
-      <Text style={[styles.heading, { color: theme.text }]}>Connect a Converge Cell</Text>
+      <Text accessibilityRole="header" style={[styles.heading, { color: theme.text }]}>
+        Connect a Converge Cell
+      </Text>
       {mdmLocked ? (
         <View
           accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
           style={[styles.errBox, { backgroundColor: theme.warnBg, borderColor: theme.warn }]}
         >
           <Text style={{ color: theme.warnText, fontSize: 13, fontWeight: '600' }}>
-            Managed by Organization MDM — manual pairing is disabled.
+            Managed by Organization MDM — manual pairing and cell removal are disabled.
           </Text>
         </View>
       ) : null}
       <Text style={[styles.hint, { color: theme.textMuted }]}>
-        Paste the zero-secret pairing JSON or cell API URL from Studio. Authentication uses OIDC PKCE with
-        Universal Links / App Links.
+        {mdmLocked
+          ? 'Cells and modules on this device are provisioned automatically by your IT administrator.'
+          : 'Paste the zero-secret pairing JSON or cell API URL from Studio. Authentication uses OIDC PKCE with Universal Links / App Links.'}
       </Text>
 
       {Platform.OS !== 'web' ? (
-        scanning ? (
+        scanning && !mdmLocked ? (
           <QrScannerPanel
             onCancel={() => setScanning(false)}
             onScanned={(data) => {
@@ -392,14 +409,24 @@ export function PairScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Scan QR code to pair cell"
-            disabled={busy}
-            onPress={() => setScanning(true)}
+            accessibilityState={{ disabled: scanDisabled }}
+            accessibilityHint={mdmLocked ? 'Managed by your organization' : undefined}
+            disabled={scanDisabled}
+            onPress={() => {
+              if (!scanDisabled) {
+                setScanning(true);
+              }
+            }}
             style={[
               styles.secondaryBtn,
-              { borderColor: busy ? theme.border : theme.primary, alignSelf: 'flex-start', opacity: busy ? 0.5 : 1 },
+              {
+                borderColor: scanDisabled ? theme.border : theme.primary,
+                backgroundColor: scanDisabled ? theme.surfaceAlt : 'transparent',
+                alignSelf: 'flex-start',
+              },
             ]}
           >
-            <Text style={{ color: busy ? theme.textMuted : theme.primary, fontWeight: '700', fontSize: 13 }}>
+            <Text style={{ color: scanDisabled ? theme.textMuted : theme.primary, fontWeight: '700', fontSize: 13 }}>
               Scan QR Code
             </Text>
           </Pressable>
@@ -416,15 +443,22 @@ export function PairScreen() {
         autoCapitalize="none"
         multiline
         accessibilityLabel="Pairing JSON or API URL"
+        accessibilityState={{ disabled: mdmLocked }}
+        accessibilityHint={mdmLocked ? 'Managed by your organization' : undefined}
         style={[
           styles.input,
-          { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text },
+          {
+            backgroundColor: mdmLocked ? theme.surfaceAlt : theme.surface,
+            borderColor: theme.border,
+            color: mdmLocked ? theme.textMuted : theme.text,
+          },
         ]}
       />
 
       {__DEV__ ? (
         <TextInput
           {...ZERO_PHI_TEXT_INPUT_PROPS}
+          editable={!mdmLocked}
           value={devToken}
           onChangeText={setDevToken}
           placeholder="Optional __DEV__ loopback bearer token (ignored in release builds)"
@@ -432,9 +466,15 @@ export function PairScreen() {
           autoCapitalize="none"
           secureTextEntry
           accessibilityLabel="Dev loopback bearer token"
+          accessibilityState={{ disabled: mdmLocked }}
+          accessibilityHint={mdmLocked ? 'Managed by your organization' : undefined}
           style={[
             styles.inputSingle,
-            { backgroundColor: theme.surface, borderColor: theme.border, color: theme.text },
+            {
+              backgroundColor: mdmLocked ? theme.surfaceAlt : theme.surface,
+              borderColor: theme.border,
+              color: mdmLocked ? theme.textMuted : theme.text,
+            },
           ]}
         />
       ) : null}
@@ -442,6 +482,7 @@ export function PairScreen() {
       {error ? (
         <View
           accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
           style={[styles.errBox, { backgroundColor: theme.dangerBg, borderColor: theme.danger }]}
         >
           <Text style={{ color: theme.dangerText, fontSize: 13 }}>{error}</Text>
@@ -451,14 +492,23 @@ export function PairScreen() {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Discover and connect cell"
-        disabled={mdmLocked || busy || !input.trim()}
+        accessibilityState={{ disabled: discoverDisabled }}
+        accessibilityHint={mdmLocked ? 'Managed by your organization' : undefined}
+        disabled={discoverDisabled}
         onPress={() => void handleDiscover(input)}
         style={[
           styles.primaryBtn,
-          { backgroundColor: mdmLocked || busy || !input.trim() ? theme.border : theme.primary },
+          discoverDisabled
+            ? { backgroundColor: theme.surfaceAlt, borderColor: theme.border, borderWidth: 1 }
+            : { backgroundColor: theme.primary },
         ]}
       >
-        <Text style={[styles.primaryBtnText, { color: theme.primaryText }]}>
+        <Text
+          style={[
+            styles.primaryBtnText,
+            { color: discoverDisabled ? theme.textMuted : theme.primaryText },
+          ]}
+        >
           {busy && !pendingTrust ? 'Discovering...' : 'Discover & Connect'}
         </Text>
       </Pressable>
@@ -467,10 +517,16 @@ export function PairScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={demoMode ? 'Return to Offline Demo' : 'Try Offline Demo'}
+          accessibilityState={{ disabled: busy }}
           disabled={busy}
           onPress={() => {
             if (!demoMode) {
-              enterDemoMode(qc);
+              try {
+                enterDemoMode(qc);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+                return;
+              }
             }
             router.replace('/p/ext/demo-spend/overview' as never);
           }}
@@ -484,7 +540,7 @@ export function PairScreen() {
           </Text>
         </Pressable>
       ) : null}
-      {!demoMode && pairedCells.length > 0 ? (
+      {!mdmLocked && !demoMode && pairedCells.length > 0 ? (
         <Text style={{ color: theme.textMuted, fontSize: 12, textAlign: 'center' }}>
           Your paired cells are preserved when you exit Demo Mode.
         </Text>
@@ -493,6 +549,7 @@ export function PairScreen() {
       {pendingTrust ? (
         <View
           accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
           style={[
             styles.confirmCard,
             { backgroundColor: theme.surface, borderColor: theme.warn },
@@ -583,7 +640,9 @@ export function PairScreen() {
         </View>
       ) : null}
 
-      <Text style={[styles.sectionTitle, { color: theme.text }]}>Paired Cells</Text>
+      <Text accessibilityRole="header" style={[styles.sectionTitle, { color: theme.text }]}>
+        Paired Cells
+      </Text>
       {demoMode ? (
         <Text style={[styles.hint, { color: theme.textMuted }]}>
           Offline Demo Mode is active. Exit Demo Mode to manage or switch your paired cells.
@@ -597,6 +656,11 @@ export function PairScreen() {
       ) : (
         pairedCells.map((cell) => {
           const isActive = cell.apiBaseUrl === activeCellUrl;
+          const normOrg = (cell.orgId ?? '').trim().toLowerCase();
+          const isManaged = Boolean(
+            normOrg && Object.prototype.hasOwnProperty.call(managedOrgIds, normOrg),
+          );
+          const removeDisabled = busy || mdmLocked || isManaged;
           const badge = regionBadgeColors(cell.cellRegion, theme.isDark);
           return (
             <View
@@ -623,6 +687,7 @@ export function PairScreen() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`Switch to ${cell.displayName}`}
+                    accessibilityState={{ disabled: busy }}
                     disabled={busy}
                     onPress={() => {
                       const isDiverge = (cell.plane ?? 'converge').trim().toLowerCase() === 'diverge';
@@ -639,15 +704,39 @@ export function PairScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Remove ${cell.displayName}`}
+                  accessibilityState={{ disabled: removeDisabled }}
+                  accessibilityHint={
+                    mdmLocked || isManaged ? 'Managed by your organization' : undefined
+                  }
+                  disabled={removeDisabled}
                   onPress={async () => {
-                    await Promise.allSettled(
-                      registry.getPlugins().map((plugin) => plugin.onCellUnpair?.(cell)),
-                    );
-                    await removeCell(cell.apiBaseUrl, qc);
+                    const latest = useSessionStore.getState();
+                    if (
+                      latest.orgPolicy.lockOrgConfig === true ||
+                      (normOrg && Object.prototype.hasOwnProperty.call(latest.managedOrgIds, normOrg))
+                    ) {
+                      setError('Managed cells cannot be removed manually.');
+                      return;
+                    }
+                    try {
+                      await Promise.allSettled(
+                        registry.getPlugins().map((plugin) => plugin.onCellUnpair?.(cell)),
+                      );
+                      await removeCell(cell.apiBaseUrl, qc);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : String(err));
+                    }
                   }}
-                  style={[styles.secondaryBtn, { borderColor: theme.danger }]}
+                  style={[
+                    styles.secondaryBtn,
+                    removeDisabled
+                      ? { borderColor: theme.border, backgroundColor: theme.surfaceAlt }
+                      : { borderColor: theme.danger },
+                  ]}
                 >
-                  <Text style={{ color: theme.danger, fontWeight: '600' }}>Remove</Text>
+                  <Text style={{ color: removeDisabled ? theme.textMuted : theme.danger, fontWeight: '600' }}>
+                    {isManaged ? 'Managed' : 'Remove'}
+                  </Text>
                 </Pressable>
               </View>
             </View>

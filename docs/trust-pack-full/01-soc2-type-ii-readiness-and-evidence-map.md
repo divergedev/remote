@@ -13,5 +13,5 @@
 
 ## Auditor Report Delivery
 
-- **Current Status:** Readiness package & automated evidence collectors complete; SOC 2 Type II engagement letter available under NDA.
+- **Current Status:** Readiness package & automated evidence collectors complete; SOC 2 Type II engagement letter available under NDA upon auditor engagement.
 - **Delivery:** Final AICPA SOC 2 Type II report issued by independent CPA firm shared via buyer NDA portal upon completion of the observation window.

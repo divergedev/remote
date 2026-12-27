@@ -1,14 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
-import { normalizeOriginUrl, parsePairingInput, isPairingV3Bundle, type PairingValidationOptions } from '../api/pairing.ts';
-import type { OrgPolicy, PairingV3BundlePayload } from '../types/cell.ts';
-import { decodeBase64Url, verifyEd25519 } from '../utils/ed25519.ts';
-import { sha256Hex, utf8Bytes } from '../utils/sha256.ts';
-import { defaultSerialStore, type SerialStore } from './serial-store.ts';
+import {
+  isPairingV3Bundle,
+  isRawIpAddress,
+  normalizeOriginUrl,
+  parsePairingInput,
+  type PairingValidationOptions,
+} from '../api/pairing';
+import type { OrgPolicy, PairingV3BundlePayload } from '../types/cell';
+import { decodeBase64Url, verifyEd25519 } from '../utils/ed25519';
+import { sha256Hex, utf8Bytes } from '../utils/sha256';
+import { defaultSerialStore, type SerialStore } from './serial-store';
 
 export const SIGNED_CONFIG_SCHEMA = 'remote.org-config.v3';
 export const MAX_SIGNED_CONFIG_BYTES = 64 * 1024;
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 const JSON_CT_RE = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
+const PROTO_POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const ALLOWED_SIGNED_POLICY_KEYS = new Set([
+  'disableClipboard',
+  'disableExternalLinks',
+  'requireBiometricUnlock',
+  'requireFipsNativeCrypto',
+  'allowedModuleOrigins',
+  'maxContextScopes',
+  'maxDataTier',
+]);
 
 export interface PinnedEd25519Key {
   kid: string;
@@ -51,9 +67,17 @@ export interface VerifySignedConfigOptions extends PairingValidationOptions {
   expectedConfigUrl: string;
   pinnedKeys: PinnedEd25519Key[];
   serialStore?: SerialStore;
+  commitSerial?: boolean;
   nowMs?: number;
   requireFipsNativeCrypto?: boolean;
   nativeVerifier?: NativeEd25519Verifier;
+}
+
+export interface VerifiedSignedOrgConfig {
+  envelope: SignedOrgConfigEnvelope;
+  bundle: PairingV3BundlePayload;
+  policy?: Omit<OrgPolicy, 'lockOrgConfig'>;
+  commitSerial: () => Promise<void>;
 }
 
 export function canonicalizeJson(value: unknown): string {
@@ -114,6 +138,14 @@ function validateSignedPolicy(rawPolicy: unknown, opts: PairingValidationOptions
       'lockOrgConfig is OS-MDM-only and forbidden inside signed configUrl payloads.',
     );
   }
+  for (const key of Object.keys(p)) {
+    if (PROTO_POLLUTION_KEYS.has(key)) {
+      throw new SignedConfigError('INVALID_POLICY', `Forbidden policy key "${key}".`);
+    }
+    if (!ALLOWED_SIGNED_POLICY_KEYS.has(key)) {
+      throw new SignedConfigError('INVALID_POLICY', `Unknown policy key "${key}".`);
+    }
+  }
   const out: Omit<OrgPolicy, 'lockOrgConfig'> = {};
   for (const flag of ['disableClipboard', 'disableExternalLinks', 'requireBiometricUnlock', 'requireFipsNativeCrypto'] as const) {
     if (p[flag] !== undefined) {
@@ -157,7 +189,7 @@ function validateSignedPolicy(rawPolicy: unknown, opts: PairingValidationOptions
 export async function verifySignedOrgConfigEnvelope(
   rawEnvelope: unknown,
   opts: VerifySignedConfigOptions,
-): Promise<{ envelope: SignedOrgConfigEnvelope; bundle: PairingV3BundlePayload; policy?: Omit<OrgPolicy, 'lockOrgConfig'> }> {
+): Promise<VerifiedSignedOrgConfig> {
   if (!rawEnvelope || typeof rawEnvelope !== 'object' || Array.isArray(rawEnvelope)) {
     throw new SignedConfigError('INVALID_ENVELOPE', 'Signed config envelope must be a JSON object.');
   }
@@ -266,7 +298,9 @@ export async function verifySignedOrgConfigEnvelope(
   }
 
   const serialStore = opts.serialStore ?? defaultSerialStore;
-  const scopeKey = sha256Hex(`${parsed.orgId}\0${opts.expectedConfigUrl.trim()}`);
+  // Scope anti-rollback strictly to normalized expectedConfigUrl so changing orgId
+  // under the same pinned configUrl cannot roll back the serial counter.
+  const scopeKey = sha256Hex(opts.expectedConfigUrl.trim());
   const lastSerial = await serialStore.getLastSerial(scopeKey);
   if (envelope.serial <= lastSerial) {
     throw new SignedConfigError(
@@ -274,14 +308,22 @@ export async function verifySignedOrgConfigEnvelope(
       `Envelope serial ${envelope.serial} is not greater than last accepted serial ${lastSerial}.`,
     );
   }
-  await serialStore.setLastSerial(scopeKey, envelope.serial);
+  const commitSerial = async () => {
+    const current = await serialStore.getLastSerial(scopeKey);
+    if (envelope.serial > current) {
+      await serialStore.setLastSerial(scopeKey, envelope.serial);
+    }
+  };
+  if (opts.commitSerial !== false) {
+    await commitSerial();
+  }
 
-  return { envelope, bundle: parsed, policy };
+  return { envelope, bundle: parsed, policy, commitSerial };
 }
 
 export async function fetchAndVerifySignedOrgConfig(
   opts: VerifySignedConfigOptions & { fetchImpl?: typeof fetch; timeoutMs?: number },
-): Promise<{ envelope: SignedOrgConfigEnvelope; bundle: PairingV3BundlePayload; policy?: Omit<OrgPolicy, 'lockOrgConfig'> }> {
+): Promise<VerifiedSignedOrgConfig> {
   let parsedUrl: URL;
   try {
     parsedUrl = new URL(opts.expectedConfigUrl.trim());
@@ -297,6 +339,9 @@ export async function fetchAndVerifySignedOrgConfig(
     (parsedUrl.hostname === '127.0.0.1' || parsedUrl.hostname === 'localhost' || parsedUrl.hostname === '[::1]');
   if (parsedUrl.protocol !== 'https:' && !isDevLoopback) {
     throw new SignedConfigError('INVALID_CONFIG_URL', 'MDM configUrl must use HTTPS.');
+  }
+  if (!isDevLoopback && isRawIpAddress(parsedUrl.hostname)) {
+    throw new SignedConfigError('INVALID_CONFIG_URL', 'MDM configUrl must not use a raw IP address.');
   }
 
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
@@ -318,8 +363,15 @@ export async function fetchAndVerifySignedOrgConfig(
       throw new SignedConfigError('FETCH_FAILED', `Signed config fetch returned HTTP ${res.status}.`);
     }
     const ct = res.headers?.get('content-type') ?? '';
-    if (ct && !JSON_CT_RE.test(ct.trim())) {
+    if (!ct || !JSON_CT_RE.test(ct.trim())) {
       throw new SignedConfigError('INVALID_CONTENT_TYPE', `Unexpected Content-Type "${ct}".`);
+    }
+    const cl = res.headers?.get('content-length');
+    if (cl) {
+      const contentLen = Number.parseInt(cl, 10);
+      if (Number.isFinite(contentLen) && contentLen > MAX_SIGNED_CONFIG_BYTES) {
+        throw new SignedConfigError('RESPONSE_TOO_LARGE', 'Signed config exceeds 64 KiB cap.');
+      }
     }
 
     let text: string;

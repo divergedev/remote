@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 require 'json'
 
 package = JSON.parse(File.read(File.join(__dir__, '..', 'package.json')))
