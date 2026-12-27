@@ -101,6 +101,11 @@ assert(
 );
 const gitlabSign = read('deploy/option-b1/b1-sovereign-gitlab.yml');
 assert(gitlabSign.includes("--proto '=https' --tlsv1.2"), 'b1-sovereign-gitlab.yml must enforce HTTPS TLS 1.2+ in curl');
+assert(!gitlabSign.includes('cosign:latest'), 'b1-sovereign-gitlab.yml must not use distroless cosign:latest image');
+assert(
+  gitlabSign.includes('-o unsigned.bundle.sigstore.json'),
+  'b1-sovereign-gitlab.yml must fetch unsigned.bundle.sigstore.json before verification',
+);
 assert(
   gitlabSign.includes('--bundle') &&
     gitlabSign.includes('--type https://slsa.dev/provenance/v1') &&

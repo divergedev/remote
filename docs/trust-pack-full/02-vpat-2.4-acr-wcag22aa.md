@@ -10,11 +10,11 @@
 | **1.1.1 Non-text Content** | A | Partially Supports | `ChartBlock` provides grouped `accessibilityLabel` summary + tap-to-inspect readout; icons paired with text labels. Native VoiceOver/TalkBack audit pending. |
 | **1.3.1 Info & Relationships** | A | Partially Supports | Semantic `accessibilityRole` (`header`, `tablist`, `tab`, `button`, `alert`) applied to `PairScreen`, `TabsLayout`, `ModuleHubScreen`, `PrivacyVeil`, and MDM gate; full screen-by-screen native heading hierarchy audit pending. |
 | **1.3.4 Orientation** | AA | Not Evaluated | Layout supports portrait/landscape (`orientation: "default"`), pending formal device rotation audit. |
-| **1.4.3 Contrast (Minimum)** | AA | Supports | Web theme token palette verified by Axe-core across Chromium & WebKit (`0` violations in CI `verify-web-e2e.mjs`); disabled `PairScreen` CTA updated to muted-on-surfaceAlt contrast. Native spot-check pending pre-GA. |
+| **1.4.3 Contrast (Minimum)** | AA | Partially Supports | Web theme token palette verified by Axe-core across Chromium & WebKit (`0` violations in CI `verify-web-e2e.mjs`); disabled `PairScreen` CTA updated to muted-on-surfaceAlt contrast. Native spot-check pending pre-GA. |
 | **1.4.4 Resize Text** | AA | Not Evaluated | Web zoom and native Dynamic Type / Android font-scale testing scheduled pre-GA. |
 | **1.4.10 Reflow** | AA | Not Evaluated | Responsive layouts exist for `390×844` and desktop; formal 320 CSS px reflow test pending. |
 | **1.4.11 Non-text Contrast** | AA | Partially Supports | `ChartBlock` uses solid `>= 3:1` fills and non-color peak/danger cap cues on Web; native spot-check pending pre-GA. |
-| **2.1.1 Keyboard** | A | Supports | `SlideToConfirm` supports keyboard/two-step confirm on Web and RN `accessibilityActions` on Native; desktop `Cmd+K` palette. Native screen-reader audit pending pre-GA. |
+| **2.1.1 Keyboard** | A | Partially Supports | `SlideToConfirm` supports keyboard/two-step confirm on Web and RN `accessibilityActions` on Native; desktop `Cmd+K` palette. Native screen-reader audit pending pre-GA. |
 | **2.1.2 No Keyboard Trap** | A | Not Evaluated | Full modal/drawer/overlay keyboard trap audit scheduled pre-GA. |
 | **2.4.7 Focus Visible** | AA | Partially Supports | Relies on browser/RNW default focus rings on Web; explicit high-contrast `:focus-visible` outlines are not yet standardized across custom components. |
 | **2.4.11 Focus Not Obscured** | AA | Not Evaluated | Sticky header/bottom tab bar interaction audit pending. |

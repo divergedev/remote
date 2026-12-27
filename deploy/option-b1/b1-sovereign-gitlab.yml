@@ -5,20 +5,26 @@ stages: [verify_provenance, sign]
 
 verify_unsigned_artifact:
   stage: verify_provenance
-  # Hardened image carrying cosign v2+ and curl (swap for customer-mirrored image in air-gapped CI).
-  image: cgr.dev/chainguard/cosign:latest
+  # Pin by digest to an internal mirror image preloaded with sh, curl, coreutils, grep, and cosign v2+.
+  image: alpine:3.21
   script:
     - |
       set -eu
+      apk add --no-cache curl coreutils grep cosign
       case "${UNSIGNED_ARTIFACT_URL}" in
         https://*) ;;
         *) echo "UNSIGNED_ARTIFACT_URL must use https://" >&2; exit 1 ;;
+      esac
+      case "${UNSIGNED_BUNDLE_SIGSTORE_URL}" in
+        https://*) ;;
+        *) echo "UNSIGNED_BUNDLE_SIGSTORE_URL must use https://" >&2; exit 1 ;;
       esac
       if ! printf '%s' "${EXPECTED_ARTIFACT_SHA256}" | grep -Eq '^[0-9a-f]{64}$'; then
         echo "EXPECTED_ARTIFACT_SHA256 must be a 64-character lowercase hex digest" >&2
         exit 1
       fi
       curl --proto '=https' --tlsv1.2 -fsSL "${UNSIGNED_ARTIFACT_URL}" -o unsigned.bundle
+      curl --proto '=https' --tlsv1.2 -fsSL "${UNSIGNED_BUNDLE_SIGSTORE_URL}" -o unsigned.bundle.sigstore.json
       printf '%s  unsigned.bundle\n' "${EXPECTED_ARTIFACT_SHA256}" | sha256sum -c -
       cosign verify-blob-attestation \
         --bundle unsigned.bundle.sigstore.json \

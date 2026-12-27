@@ -69,6 +69,7 @@ function RemoteShellInner() {
   const [deepLinkError, setDeepLinkError] = useState<string | null>(null);
   const [contextNotice, setContextNotice] = useState<string | null>(null);
   const [biometricError, setBiometricError] = useState<string | null>(null);
+  const [biometricEnrollmentRequired, setBiometricEnrollmentRequired] = useState(false);
   const [showMdmDetails, setShowMdmDetails] = useState(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mdmRunIdRef = useRef(0);
@@ -335,11 +336,13 @@ function RemoteShellInner() {
       if (!hasHw || !enrolled) {
         if (useSessionStore.getState().orgPolicy.requireBiometricUnlock) {
           setBiometricLocked(true);
+          setBiometricEnrollmentRequired(true);
           setBiometricError(
             'Biometric unlock is required by your organization policy. Enroll Face ID, Touch ID, or a device biometric lock in Device Settings, or sign out and contact IT.',
           );
           return;
         }
+        setBiometricEnrollmentRequired(false);
         setBiometricError(null);
         setBiometricLocked(false);
         return;
@@ -348,10 +351,15 @@ function RemoteShellInner() {
         promptMessage: `Unlock ${appName}`,
       });
       if (result.success) {
+        setBiometricEnrollmentRequired(false);
         setBiometricError(null);
         setBiometricLocked(false);
+      } else {
+        setBiometricEnrollmentRequired(false);
+        setBiometricError('Biometric authentication was canceled or failed. Try again or sign out.');
       }
     } catch {
+      setBiometricEnrollmentRequired(false);
       setBiometricError('Biometric authentication failed or was canceled. Try again or sign out.');
     }
   };
@@ -452,6 +460,7 @@ function RemoteShellInner() {
                   styles.mdmDetailsScroll,
                   { backgroundColor: theme.dangerBg, borderColor: theme.danger },
                 ]}
+                contentContainerStyle={styles.mdmDetailsContent}
               >
                 <Text style={[styles.mdmDetailsText, { color: theme.dangerText }]}>
                   {mdmBootstrapError}
@@ -544,18 +553,24 @@ function RemoteShellInner() {
           locked={biometricLocked}
           onUnlock={handleUnlock}
           appName={appName}
-          lockReason={biometricError ? 'Biometric enrollment required.' : null}
+          lockReason={biometricEnrollmentRequired ? 'Biometric enrollment required.' : null}
           errorMessage={biometricError}
-          onOpenSettings={() => {
-            if (typeof Linking.openSettings === 'function') {
-              void Linking.openSettings();
-            }
-          }}
+          onOpenSettings={
+            biometricEnrollmentRequired
+              ? () => {
+                  if (typeof Linking.openSettings === 'function') {
+                    void Linking.openSettings();
+                  }
+                }
+              : undefined
+          }
           onSignOut={async () => {
             try {
               await signOut(queryClient);
+              setBiometricEnrollmentRequired(false);
               setBiometricError(null);
             } catch {
+              setBiometricEnrollmentRequired(false);
               setBiometricError('Sign-out failed. Try again.');
             }
           }}
@@ -671,6 +686,8 @@ const styles = StyleSheet.create({
     width: '100%',
     borderWidth: 1,
     borderRadius: 10,
+  },
+  mdmDetailsContent: {
     padding: 12,
   },
   mdmDetailsScroll: {
