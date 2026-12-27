@@ -4,8 +4,8 @@ import path from 'node:path';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 const forceRemote = process.argv.includes('--remote');
-const convergeTag = (process.env.CONVERGE_PROTO_TAG || 'v0.31.0').trim();
-const divergeTag = (process.env.DIVERGE_PROTO_TAG || 'v0.42.0').trim();
+const convergeTag = (process.env.CONVERGE_PROTO_TAG || 'v0.37.0').trim();
+const divergeTag = (process.env.DIVERGE_PROTO_TAG || 'v0.44.0').trim();
 
 function resolveSource(envKey, siblingRel, repoUrl, tag, subdir) {
   if (process.env[envKey]?.trim()) {

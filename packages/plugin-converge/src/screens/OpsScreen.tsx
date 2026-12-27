@@ -20,6 +20,8 @@ import {
   useStartOAuthConnect,
   useVerifyAuditChain,
 } from '../api/queries';
+import { ComplianceProofCard } from '../components/ComplianceProofCard';
+import { FailureMemoryCard } from '../components/FailureMemoryCard';
 import { WorkOrderForm } from '../components/WorkOrderForm';
 
 function oauthStatusMeta(raw: string): { status: string; label: string; tone: 'ok' | 'warn' | 'err' } {
@@ -244,6 +246,9 @@ export default function OpsScreen() {
         {!canVerifyAudit && auditHint ? <Text style={[styles.meta, { color: theme.textMuted }]}>{auditHint}</Text> : null}
         {auditResult ? <Text style={{ color: theme.text, fontSize: 13 }}>{auditResult}</Text> : null}
       </View>
+
+      <FailureMemoryCard />
+      <ComplianceProofCard />
 
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <Text style={[styles.sectionTitle, { color: theme.text }]}>Explain Authorization</Text>

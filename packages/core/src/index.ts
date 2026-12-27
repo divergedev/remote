@@ -32,3 +32,4 @@ export * from './mdm/policy';
 export * from './mdm/catalog';
 export * from './mdm/reconcile';
 export * from './demo/demo-fixtures';
+export * from './security/lockdown';

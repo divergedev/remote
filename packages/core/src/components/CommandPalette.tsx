@@ -9,31 +9,148 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { usePluginRegistry } from '../plugins/context';
+import { useSessionStore } from '../stores/session-store';
 import { useTheme } from '../theme/tokens';
-import { sanitizeDisplayText } from '../types/cell';
+import { sanitizeDisplayText, type CellConfig } from '../types/cell';
 import { ZERO_PHI_TEXT_INPUT_PROPS } from '../utils/dlp-guard';
 
 export interface CommandPaletteItem {
   id: string;
+  group: string;
   label: string;
   subtitle?: string;
-  group: string;
   keywords?: string;
+  selected?: boolean;
   onSelect: () => void;
 }
 
 export interface CommandPaletteProps {
-  items: CommandPaletteItem[];
+  items?: CommandPaletteItem[];
   disabled?: boolean;
+  onNavigate?: (href: string) => void;
+  onSwitchCell?: (cell: CellConfig) => void;
 }
 
-export function CommandPalette({ items, disabled = false }: CommandPaletteProps) {
+function normalizePlane(plane?: string): string {
+  return (plane ?? 'converge').trim().toLowerCase();
+}
+
+export function CommandPalette({
+  items: explicitItems,
+  disabled = false,
+  onNavigate,
+  onSwitchCell,
+}: CommandPaletteProps) {
   const theme = useTheme();
+  const queryClient = useQueryClient();
+  const registry = usePluginRegistry();
+
+  const pairedCells = useSessionStore((s) => s.pairedCells);
+  const activeCell = useSessionStore((s) => s.getActiveCell());
+  const switchCell = useSessionStore((s) => s.switchCell);
+
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<TextInput | null>(null);
 
+  const items = useMemo<CommandPaletteItem[]>(() => {
+    if (explicitItems) {
+      return explicitItems;
+    }
+    const out: CommandPaletteItem[] = [];
+    const seenHrefs = new Set<string>();
+
+    const navigate = (href: string) => {
+      onNavigate?.(href);
+    };
+
+    const tabs = registry.getTabs({
+      activeCell,
+      pairedCells,
+      isWeb: Platform.OS === 'web',
+    });
+
+    for (const tab of tabs) {
+      if (seenHrefs.has(tab.href)) {
+        continue;
+      }
+      seenHrefs.add(tab.href);
+      out.push({
+        id: `tab:${tab.pluginId}:${tab.id}`,
+        group: 'Navigation',
+        label: tab.label,
+        subtitle: tab.href,
+        keywords: `${tab.pluginId} ${tab.id} ${tab.href}`,
+        onSelect: () => navigate(tab.href),
+      });
+    }
+
+    for (const plugin of registry.getPlugins()) {
+      const plane = normalizePlane(plugin.plane);
+      if (
+        plugin.plane &&
+        plane !== 'converge' &&
+        !pairedCells.some((c) => normalizePlane(c.plane) === plane)
+      ) {
+        continue;
+      }
+      for (const route of plugin.routes ?? []) {
+        if (route.pattern.includes(':')) {
+          continue;
+        }
+        const href = `/p/${plugin.id}/${route.pattern}`;
+        if (seenHrefs.has(href)) {
+          continue;
+        }
+        seenHrefs.add(href);
+        out.push({
+          id: `route:${plugin.id}:${route.pattern}`,
+          group: 'Navigation',
+          label: route.title || `${plugin.name} ${route.pattern}`,
+          subtitle: href,
+          keywords: `${plugin.id} ${plugin.name} ${route.pattern} ${href}`,
+          onSelect: () => navigate(href),
+        });
+      }
+    }
+
+    if (!seenHrefs.has('/pair')) {
+      out.push({
+        id: 'route:core:pair',
+        group: 'Navigation',
+        label: 'Cells & Pairing',
+        subtitle: '/pair',
+        keywords: 'pair cells connect endpoint',
+        onSelect: () => navigate('/pair'),
+      });
+    }
+
+    for (const cell of pairedCells) {
+      const isCurrent = activeCell?.apiBaseUrl === cell.apiBaseUrl;
+      const cellName = cell.displayName || cell.cellRegion || cell.apiBaseUrl;
+      const plane = normalizePlane(cell.plane);
+      out.push({
+        id: `cell:${cell.apiBaseUrl}`,
+        group: 'Cells',
+        label: `Switch to ${cellName}`,
+        subtitle: `${plane} · ${cell.cellRegion}${isCurrent ? ' (current)' : ''}`,
+        keywords: `${plane} ${cell.cellRegion} ${cell.displayName} ${cell.apiBaseUrl}`,
+        selected: isCurrent,
+        onSelect: () => {
+          if (onSwitchCell) {
+            onSwitchCell(cell);
+            return;
+          }
+          switchCell(cell.apiBaseUrl, queryClient);
+        },
+      });
+    }
+
+    return out;
+  }, [activeCell, explicitItems, onNavigate, onSwitchCell, pairedCells, queryClient, registry, switchCell]);
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) {
@@ -168,10 +285,11 @@ export function CommandPalette({ items, disabled = false }: CommandPaletteProps)
               ref={inputRef}
               value={query}
               onChangeText={setQuery}
-              placeholder="Jump to a screen, module, or cell..."
+              placeholder="Jump to a screen or switch cell..."
               placeholderTextColor={theme.textMuted}
               accessibilityLabel="Search commands"
               autoCapitalize="none"
+              autoCorrect={false}
               style={[
                 styles.input,
                 {

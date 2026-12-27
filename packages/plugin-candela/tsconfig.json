@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["jest"],
+    "paths": {
+      "@divergedev/remote-core": ["../core/src/index.ts"],
+      "@divergedev/remote-core/*": ["../core/src/*"],
+      "@divergedev/remote-plugin-candela": ["./src/index.ts"],
+      "@divergedev/remote-plugin-candela/*": ["./src/*"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

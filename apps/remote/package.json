@@ -61,6 +61,8 @@
       "^@divergedev/remote-plugin-diverge/(.*)$": "<rootDir>/../../packages/plugin-diverge/src/$1",
       "^@divergedev/remote-plugin-modules$": "<rootDir>/../../packages/plugin-modules/src/index.ts",
       "^@divergedev/remote-plugin-modules/(.*)$": "<rootDir>/../../packages/plugin-modules/src/$1",
+      "^@divergedev/remote-plugin-candela$": "<rootDir>/../../packages/plugin-candela/src/index.ts",
+      "^@divergedev/remote-plugin-candela/(.*)$": "<rootDir>/../../packages/plugin-candela/src/$1",
       "^@divergedev/remote-shell$": "<rootDir>/../../packages/shell/src/index.ts",
       "^@divergedev/remote-shell/metro$": "<rootDir>/../../packages/shell/metro.cjs",
       "^@divergedev/remote-shell/(.*)$": "<rootDir>/../../packages/shell/src/$1",

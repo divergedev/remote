@@ -26,7 +26,11 @@ import {
   type MissionSummary,
 } from '../gen/converge/v1/mission_pb';
 import { ConvergeService } from '../gen/converge/v1/service_pb';
-import type { RunArtifact, RunEvent } from '../gen/converge/v1/studio_pb';
+import {
+  AutonomyAction,
+  type RunArtifact,
+  type RunEvent,
+} from '../gen/converge/v1/studio_pb';
 import { useSessionStore } from '@divergedev/remote-core';
 
 export const MOBILE_INITIAL_DIFF_MAX_BYTES = 64 * 1024;
@@ -916,6 +920,44 @@ export function useSteerTask() {
   });
 }
 
+export function useControlTask() {
+  const client = useConvergeClient();
+  const qc = useQueryClient();
+  const onError = useReportMutationError();
+
+  return useMutation({
+    mutationFn: async (input: {
+      missionId: string;
+      workflowId: string;
+      action: 'pause' | 'resume';
+      reason: string;
+      instructions?: string;
+      expectedHeadSha?: string;
+    }) => {
+      if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({
+        reason: input.reason,
+        instructions: input.instructions ?? '',
+      });
+      return client.controlTask({
+        missionId: input.missionId,
+        workflowId: input.workflowId,
+        action: input.action,
+        reason: input.reason,
+        instructions: input.instructions ?? '',
+        expectedHeadSha: input.expectedHeadSha ?? '',
+      });
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['inbox'] });
+      void qc.invalidateQueries({ queryKey: ['mission'] });
+      void qc.invalidateQueries({ queryKey: ['run'] });
+      void qc.invalidateQueries({ queryKey: ['runs'] });
+    },
+    onError,
+  });
+}
+
 export function usePromoteCell() {
   const client = useConvergeClient();
   const qc = useQueryClient();
@@ -1184,4 +1226,145 @@ export function useMissionStream(missionId: string, initialAfterSeq = 0n) {
   }, [client, missionId, epoch]);
 
   return { liveMessages, liveSummary, connected, reconnect, clearLiveSummary };
+}
+
+export interface EconomicsRollupParams {
+  startDate?: string;
+  endDate?: string;
+  repoPath?: string;
+  origin?: string;
+  team?: string;
+}
+
+export function useEconomicsRollup(params?: EconomicsRollupParams) {
+  const client = useConvergeClient();
+  const prefix = useCellQueryKeyPrefix();
+  return useQuery({
+    queryKey: ['converge', 'economicsRollup', ...prefix, params ?? {}],
+    enabled: Boolean(client),
+    retry: false,
+    queryFn: async () => {
+      return await client!.getEconomicsRollup({
+        startDate: params?.startDate ?? '',
+        endDate: params?.endDate ?? '',
+        repoPath: params?.repoPath ?? '',
+        origin: params?.origin ?? '',
+        team: params?.team ?? '',
+      });
+    },
+  });
+}
+
+export function useRepoReadiness(query: string, windowDays = 30) {
+  const client = useConvergeClient();
+  const prefix = useCellQueryKeyPrefix();
+
+  return useQuery({
+    queryKey: ['repo-readiness', ...prefix, query, windowDays],
+    enabled: Boolean(client),
+    queryFn: async () => {
+      const resp = await client!.listRepoReadiness({ query, windowDays });
+      return resp.items ?? [];
+    },
+  });
+}
+
+export interface FailureMemoriesParams {
+  repoScope?: string;
+  graduationCandidatesOnly?: boolean;
+  minPreventedRetries?: number;
+  limit?: number;
+}
+
+export function useFailureMemories(params?: FailureMemoriesParams) {
+  const client = useConvergeClient();
+  const prefix = useCellQueryKeyPrefix();
+  return useQuery({
+    queryKey: ['converge', 'failureMemories', ...prefix, params ?? {}],
+    enabled: Boolean(client),
+    retry: false,
+    queryFn: async () => {
+      return await client!.listFailureMemories({
+        repoScope: params?.repoScope ?? '',
+        graduationCandidatesOnly: Boolean(params?.graduationCandidatesOnly),
+        minPreventedRetries: params?.minPreventedRetries ?? 0,
+        limit: params?.limit ?? 50,
+      });
+    },
+  });
+}
+
+export function useCompliancePosture() {
+  const client = useConvergeClient();
+  const prefix = useCellQueryKeyPrefix();
+  return useQuery({
+    queryKey: ['converge', 'compliancePosture', ...prefix],
+    enabled: Boolean(client),
+    retry: false,
+    queryFn: async () => await client!.getCompliancePosture({}),
+  });
+}
+
+export function useExportComplianceProof() {
+  const client = useConvergeClient();
+  return useMutation({
+    mutationFn: async (params: { startDate?: string; endDate?: string; maxRecordsPerDay?: number }) => {
+      if (!client) {
+        throw new Error('No active Converge cell.');
+      }
+      return await client.exportComplianceProof({
+        startDate: params.startDate ?? '',
+        endDate: params.endDate ?? '',
+        maxRecordsPerDay: params.maxRecordsPerDay ?? 1000,
+      });
+    },
+  });
+}
+
+export function useRunAutoMergeExplanation(workflowId: string) {
+  const client = useConvergeClient();
+  const prefix = useCellQueryKeyPrefix();
+
+  return useQuery({
+    queryKey: ['run-automerge-explanation', ...prefix, workflowId],
+    enabled: Boolean(client && workflowId),
+    queryFn: async () => client!.getRunAutoMergeExplanation({ workflowId }),
+  });
+}
+
+export interface ApplyRepoAutonomyActionInput {
+  repoPath: string;
+  action: AutonomyAction;
+  targetStage: string;
+  reason: string;
+}
+
+export function useApplyRepoAutonomyAction() {
+  const client = useConvergeClient();
+  const qc = useQueryClient();
+  const onError = useReportMutationError();
+
+  return useMutation({
+    mutationFn: async (input: ApplyRepoAutonomyActionInput) => {
+      if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
+      assertNoSensitiveData({
+        repoPath: input.repoPath,
+        targetStage: input.targetStage,
+        reason: input.reason,
+      });
+      return client.applyRepoAutonomyAction({
+        repoPath: input.repoPath,
+        action: input.action,
+        targetStage: input.targetStage,
+        reason: input.reason,
+      });
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['repo-readiness'] }),
+        qc.invalidateQueries({ queryKey: ['catalogRepos'] }),
+      ]);
+    },
+    onError,
+  });
 }

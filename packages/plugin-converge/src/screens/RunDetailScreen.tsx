@@ -25,6 +25,7 @@ import {
   useRedactMissionContent,
   useRunDetail,
   useRunDiff,
+  useRunAutoMergeExplanation,
   useRunEventStream,
   useSteerTask,
   useVerifyAuditChain,
@@ -32,6 +33,9 @@ import {
 import { ArchiveMatrix } from '../components/ArchiveMatrix';
 import { DiffViewer } from '../components/DiffViewer';
 import { EscalateRunDialog } from '../components/EscalateRunDialog';
+import { ExplainAutoMergeCard } from '../components/ExplainAutoMergeCard';
+import { QuickSteerChips } from '../components/QuickSteerChips';
+import { RunAutoMergeExplanationCard } from '../components/RunAutoMergeExplanationCard';
 import { SaveRuleDialog } from '../components/SaveRuleDialog';
 import { SessionErrorBanner } from '@divergedev/remote-core';
 import { SlideToConfirm } from '@divergedev/remote-core';
@@ -77,6 +81,13 @@ export default function RunWorkbenchScreen() {
   const { data: identity } = useCallerIdentity();
   const { data: detail, isLoading } = useRunDetail(workflowId);
   const { data: diff } = useRunDiff(workflowId, loadFullDiff);
+  const {
+    data: autoMergeExplanation,
+    isLoading: loadingExplanation,
+    isError: explanationError,
+    error: explanationErr,
+    refetch: refetchExplanation,
+  } = useRunAutoMergeExplanation(workflowId);
   const { events, connected, reconnect, clearEvents } = useRunEventStream(workflowId);
 
   const abortTask = useAbortTask();
@@ -272,6 +283,20 @@ export default function RunWorkbenchScreen() {
         {!canProposeRule && ruleHint ? <Text style={[styles.meta, { color: theme.textMuted }]}>{ruleHint}</Text> : null}
         {!canSteer && steerHint ? <Text style={[styles.meta, { color: theme.textMuted }]}>{steerHint}</Text> : null}
 
+        <QuickSteerChips
+          canSteer={canSteer}
+          busy={steerTask.isPending}
+          disabledHint={steerHint}
+          onSteer={async (instructions) => {
+            await steerTask.mutateAsync({
+              missionId: summary?.missionId ?? '',
+              workflowId,
+              expectedHeadSha: detail?.snapshot?.headSha || summary?.headSha || '',
+              instructions,
+            });
+          }}
+        />
+
         <SlideToConfirm
           label="Approve & Merge"
           confirmLabel="Merge"
@@ -416,6 +441,11 @@ export default function RunWorkbenchScreen() {
           <Text style={[styles.sectionTitle, { color: theme.text }]}>
             Auto-Merge Safety Fence Matrix ({fenceRows.length} gates)
           </Text>
+          <ExplainAutoMergeCard
+            gates={fenceRows}
+            runState={summary?.state}
+            hasServerGates={(detail?.mergeGates ?? []).length > 0}
+          />
           {fenceRows.map((gate) => (
             <View
               key={gate.name}
@@ -501,6 +531,33 @@ export default function RunWorkbenchScreen() {
           <Text style={[styles.mono, { color: theme.textMuted }]}>
             Snapshot Head: {detail?.snapshot?.headSha || summary?.headSha || 'n/a'}
           </Text>
+
+          {loadingExplanation ? (
+            <ActivityIndicator size="small" color={theme.primary} />
+          ) : explanationError ? (
+            <View
+              accessibilityRole="alert"
+              style={[
+                styles.statusCard,
+                { borderColor: theme.danger, backgroundColor: theme.dangerBg, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+              ]}
+            >
+              <Text style={{ color: theme.dangerText, fontSize: 13, flex: 1 }}>
+                Auto-merge explanation unavailable:{' '}
+                {explanationErr instanceof Error ? explanationErr.message : 'Request failed.'}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Retry auto-merge explanation"
+                onPress={() => void refetchExplanation()}
+                style={{ borderWidth: 1, borderColor: theme.danger, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 }}
+              >
+                <Text style={{ color: theme.dangerText, fontSize: 12, fontWeight: '700' }}>Retry</Text>
+              </Pressable>
+            </View>
+          ) : autoMergeExplanation ? (
+            <RunAutoMergeExplanationCard explanation={autoMergeExplanation} />
+          ) : null}
 
           {auditResult ? (
             <View

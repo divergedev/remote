@@ -1,4 +1,5 @@
 import type { RemotePlugin } from '@divergedev/remote-core';
+import { candelaPlugin } from '@divergedev/remote-plugin-candela';
 import { convergePlugin } from '@divergedev/remote-plugin-converge';
 import { divergePlugin } from '@divergedev/remote-plugin-diverge';
 import { modulesPlugin } from '@divergedev/remote-plugin-modules';
@@ -14,4 +15,5 @@ export const defaultPlugins: RemotePlugin[] = [
   convergePlugin,
   divergePlugin,
   modulesPlugin,
+  candelaPlugin,
 ];
