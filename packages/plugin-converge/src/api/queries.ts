@@ -1368,3 +1368,134 @@ export function useApplyRepoAutonomyAction() {
     onError,
   });
 }
+
+export const MAX_SANDBOX_LOG_LINES = 500;
+
+export interface SandboxLogEntry {
+  id: number;
+  line: string;
+  stream: string;
+  timestampMs?: number;
+}
+
+export function useRunSandboxStatus(workflowId: string) {
+  const client = useConvergeClient();
+  const prefix = useCellQueryKeyPrefix();
+
+  return useQuery({
+    queryKey: ['run-sandbox-status', ...prefix, workflowId],
+    enabled: Boolean(client && workflowId),
+    retry: false,
+    queryFn: async () => client!.getRunSandboxStatus({ workflowId }),
+  });
+}
+
+/**
+ * Streams DLP-scrubbed sandbox log lines over ConnectRPC server streaming.
+ * - RAM-only ring buffer capped at MAX_SANDBOX_LOG_LINES (zero device/browser storage)
+ * - Aborts cleanly when native app moves to background
+ * - Ignores keepalive heartbeat frames and stops cleanly on truncated=true
+ */
+export function useRunSandboxLogStream(workflowId: string, enabled: boolean, follow = true) {
+  const client = useConvergeClient();
+  const [lines, setLines] = useState<SandboxLogEntry[]>([]);
+  const [connected, setConnected] = useState(false);
+  const [truncated, setTruncated] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [epoch, setEpoch] = useState(0);
+  const nextIdRef = useRef(1);
+
+  const reconnect = useCallback(() => {
+    setError(null);
+    setTruncated(false);
+    setEpoch((n) => n + 1);
+  }, []);
+
+  const clearLines = useCallback(() => {
+    setLines([]);
+  }, []);
+
+  useEffect(() => {
+    setLines([]);
+    setTruncated(false);
+    setError(null);
+    nextIdRef.current = 1;
+  }, [workflowId, enabled]);
+
+  useEffect(() => {
+    if (!enabled || !client || !workflowId) {
+      setConnected(false);
+      return;
+    }
+    let stopped = false;
+    let ctrl: AbortController | null = null;
+
+    const start = async () => {
+      if (stopped || (Platform.OS !== 'web' && AppState.currentState !== 'active')) {
+        return;
+      }
+      ctrl?.abort();
+      ctrl = new AbortController();
+      setConnected(true);
+      setError(null);
+      try {
+        for await (const frame of client.streamRunSandboxLogs(
+          { workflowId, tailLines: 200, follow },
+          { signal: ctrl.signal },
+        )) {
+          if (frame.heartbeat) {
+            continue;
+          }
+          if (frame.line) {
+            const ts = frame.timestamp
+              ? Number(frame.timestamp.seconds) * 1000 + Math.floor(frame.timestamp.nanos / 1_000_000)
+              : undefined;
+            const entry: SandboxLogEntry = {
+              id: nextIdRef.current++,
+              line: frame.line,
+              stream: frame.stream || 'stdout',
+              timestampMs: ts,
+            };
+            setLines((prev) => {
+              const next = [...prev, entry];
+              return next.length > MAX_SANDBOX_LOG_LINES
+                ? next.slice(next.length - MAX_SANDBOX_LOG_LINES)
+                : next;
+            });
+          }
+          if (frame.truncated) {
+            setTruncated(true);
+            break;
+          }
+        }
+      } catch (err) {
+        if (!ctrl.signal.aborted && !stopped) {
+          setError(err instanceof Error ? err.message : 'Sandbox log stream interrupted.');
+        }
+      } finally {
+        if (ctrl && !ctrl.signal.aborted) {
+          setConnected(false);
+        }
+      }
+    };
+
+    void start();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void start();
+      } else {
+        ctrl?.abort();
+        setConnected(false);
+      }
+    });
+
+    return () => {
+      stopped = true;
+      ctrl?.abort();
+      sub.remove();
+      setConnected(false);
+    };
+  }, [client, workflowId, enabled, follow, epoch]);
+
+  return { lines, connected, truncated, error, reconnect, clearLines };
+}
