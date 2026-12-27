@@ -11,9 +11,13 @@ public final class RemoteMdmConfigModule: Module {
   private var lastSnapshotJSON: String = ""
 
   deinit {
-    if let obs = observer {
+    let obs: NSObjectProtocol?
+    snapshotLock.lock()
+    obs = observer
+    observer = nil
+    snapshotLock.unlock()
+    if let obs = obs {
       NotificationCenter.default.removeObserver(obs)
-      observer = nil
     }
   }
 
@@ -23,10 +27,12 @@ public final class RemoteMdmConfigModule: Module {
     Events("onManagedConfigChanged")
 
     OnStartObserving {
+      self.snapshotLock.lock()
       if self.observer != nil {
+        self.snapshotLock.unlock()
         return
       }
-      self.observer = NotificationCenter.default.addObserver(
+      let newObserver = NotificationCenter.default.addObserver(
         forName: UserDefaults.didChangeNotification,
         object: nil,
         queue: .main
@@ -49,12 +55,18 @@ public final class RemoteMdmConfigModule: Module {
           ])
         }
       }
+      self.observer = newObserver
+      self.snapshotLock.unlock()
     }
 
     OnStopObserving {
-      if let obs = self.observer {
+      var obs: NSObjectProtocol?
+      self.snapshotLock.lock()
+      obs = self.observer
+      self.observer = nil
+      self.snapshotLock.unlock()
+      if let obs = obs {
         NotificationCenter.default.removeObserver(obs)
-        self.observer = nil
       }
     }
 

@@ -5,6 +5,8 @@ stages: [verify_provenance, sign]
 
 verify_unsigned_artifact:
   stage: verify_provenance
+  # Hardened image carrying cosign v2+ and curl (swap for customer-mirrored image in air-gapped CI).
+  image: cgr.dev/chainguard/cosign:latest
   script:
     - |
       set -eu
@@ -19,8 +21,10 @@ verify_unsigned_artifact:
       curl --proto '=https' --tlsv1.2 -fsSL "${UNSIGNED_ARTIFACT_URL}" -o unsigned.bundle
       printf '%s  unsigned.bundle\n' "${EXPECTED_ARTIFACT_SHA256}" | sha256sum -c -
       cosign verify-blob-attestation \
+        --bundle unsigned.bundle.sigstore.json \
+        --type https://slsa.dev/provenance/v1 \
         --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-        --certificate-identity-regexp '^https://github\.com/divergedev/remote/\.github/workflows/' \
+        --certificate-identity-regexp '^https://github\.com/divergedev/remote/\.github/workflows/release\.yml@refs/tags/v' \
         unsigned.bundle
   artifacts:
     paths: [unsigned.bundle]

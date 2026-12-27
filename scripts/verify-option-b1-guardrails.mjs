@@ -102,8 +102,10 @@ assert(
 const gitlabSign = read('deploy/option-b1/b1-sovereign-gitlab.yml');
 assert(gitlabSign.includes("--proto '=https' --tlsv1.2"), 'b1-sovereign-gitlab.yml must enforce HTTPS TLS 1.2+ in curl');
 assert(
-  gitlabSign.includes('--certificate-identity-regexp'),
-  'b1-sovereign-gitlab.yml must pin --certificate-identity-regexp in cosign verification',
+  gitlabSign.includes('--bundle') &&
+    gitlabSign.includes('--type https://slsa.dev/provenance/v1') &&
+    gitlabSign.includes('release\\.yml@refs/tags/v'),
+  'b1-sovereign-gitlab.yml must pin --bundle, SLSA provenance --type, and release.yml@refs/tags/v identity regexp',
 );
 
 // 5. Validate all 4 Full Trust Pack docs exist

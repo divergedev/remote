@@ -45,6 +45,8 @@ const fs = nodeRequire('node:fs') as {
   mkdtempSync: (prefix: string) => string;
   rmSync: (p: string, opts: { recursive: boolean; force: boolean }) => void;
   existsSync: (p: string) => boolean;
+  readFileSync: (p: string, enc: string) => string;
+  writeFileSync: (p: string, content: string, enc: string) => void;
 };
 const os = nodeRequire('node:os') as { tmpdir: () => string };
 const path = nodeRequire('node:path') as { join: (...parts: string[]) => string; resolve: (...parts: string[]) => string };
@@ -318,8 +320,9 @@ describe('Stage 3.1 hardening', () => {
     const configUrl = 'https://cfg.acme.example/org.json';
     const serialStore = new MemorySerialStore();
 
-    // Non-canonical base64url pad bits rejected.
+    // Non-canonical base64url pad bits and '=' padding rejected.
     expect(() => decodeBase64Url('AR')).toThrow(/Non-canonical/);
+    expect(() => decodeBase64Url('AQ==')).toThrow(/unpadded/);
     expect(decodeBase64Url('AQ')).toEqual(new Uint8Array([1]));
 
     // Raw IP & HTTP rejected.
@@ -380,9 +383,9 @@ describe('Stage 3.1 hardening', () => {
     });
     await verified.commitSerial();
 
-    // Swapping orgId under same configUrl with lower serial MUST be rejected.
+    // Swapping orgId, host casing, or default :443 port under same configUrl MUST be rejected.
     const crossOrgEnv = signEnvelope(k1.privateKey, {
-      configUrl,
+      configUrl: 'https://CFG.ACME.EXAMPLE:443/org.json',
       serial: 4,
       issuedAt: '2026-12-26T00:00:00Z',
       expiresAt: '2027-01-26T00:00:00Z',
@@ -392,6 +395,22 @@ describe('Stage 3.1 hardening', () => {
     await expect(
       verifySignedOrgConfigEnvelope(crossOrgEnv, { expectedConfigUrl: configUrl, pinnedKeys, serialStore, nowMs }),
     ).rejects.toMatchObject({ code: 'ROLLBACK_REJECTED' });
+
+    // Redirect during module discovery is classified as policy_blocked.
+    const redirCat = await reconcileDynamicModuleCatalog({
+      orgId: 'acme',
+      coreCells: [CORE_CELL],
+      catalogEntries: [{ moduleId: 'redir-mod', apiUrl: 'https://redir.acme.example', cellRegion: 'us' }],
+      fetchImpl: async () =>
+        ({
+          ok: false,
+          status: 302,
+          redirected: true,
+          type: 'opaqueredirect',
+          headers: new Headers(),
+        }) as unknown as Response,
+    });
+    expect(redirCat.skippedModules[0]).toMatchObject({ moduleId: 'redir-mod', category: 'policy_blocked' });
 
     // Unknown and prototype-pollution policy keys rejected.
     const badKeyEnv = signEnvelope(k1.privateKey, {
@@ -417,9 +436,9 @@ describe('Stage 3.1 hardening', () => {
     expect(verifyEd25519Native(new Uint8Array(32), new Uint8Array(1), new Uint8Array(64))).toBeNull();
   });
 
-  it('withRemoteMdmConfig is idempotent and deduplicates APP_RESTRICTIONS manifest entries', async () => {
+  it('withRemoteMdmConfig is idempotent, deduplicates APP_RESTRICTIONS, and supports restrictionsXmlPath', async () => {
     const pluginPath = path.resolve(__dirname, '../../../packages/mdm-config/plugin/withRemoteMdmConfig.cjs');
-    const plugin = nodeRequire(pluginPath) as (cfg: unknown) => {
+    const plugin = nodeRequire(pluginPath) as (cfg: unknown, options?: { restrictionsXmlPath?: string }) => {
       mods?: {
         android?: {
           dangerous?: (c: unknown) => Promise<unknown>;
@@ -443,25 +462,36 @@ describe('Stage 3.1 hardening', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-mdm-plugin-'));
     try {
       const configured = plugin({ name: 'Test', slug: 'test' });
-      const manifestMod = configured.mods?.android?.manifest as
-        | ((c: unknown) => unknown)
-        | undefined;
-      if (manifestMod) {
-        manifestMod({ modResults });
-        manifestMod({ modResults });
-        const entries = modResults.manifest.application[0]['meta-data'].filter(
-          (e) => e.$['android:name'] === 'android.content.APP_RESTRICTIONS',
-        );
-        expect(entries).toHaveLength(1);
-        expect(entries[0].$['android:resource']).toBe('@xml/app_restrictions');
-      }
-      const dangerousMod = configured.mods?.android?.dangerous as
-        | ((c: unknown) => Promise<unknown>)
-        | undefined;
-      if (dangerousMod) {
-        await dangerousMod({ modRequest: { platformProjectRoot: tmp, projectRoot: tmp } });
-        expect(fs.existsSync(path.join(tmp, 'app/src/main/res/xml/app_restrictions.xml'))).toBe(true);
-      }
+      const manifestMod = configured.mods?.android?.manifest;
+      expect(typeof manifestMod).toBe('function');
+      manifestMod!({ modResults });
+      manifestMod!({ modResults });
+      const entries = modResults.manifest.application[0]['meta-data'].filter(
+        (e) => e.$['android:name'] === 'android.content.APP_RESTRICTIONS',
+      );
+      expect(entries).toHaveLength(1);
+      expect(entries[0].$['android:resource']).toBe('@xml/app_restrictions');
+
+      const dangerousMod = configured.mods?.android?.dangerous;
+      expect(typeof dangerousMod).toBe('function');
+      await dangerousMod!({ modRequest: { platformProjectRoot: tmp, projectRoot: tmp } });
+      const destXml = path.join(tmp, 'app/src/main/res/xml/app_restrictions.xml');
+      expect(fs.existsSync(destXml)).toBe(true);
+
+      // Custom restrictionsXmlPath override copies custom XML.
+      const customXml = path.join(tmp, 'custom-restrictions.xml');
+      fs.writeFileSync(customXml, '<restrictions><restriction android:key="custom" /></restrictions>', 'utf8');
+      const customCfg = plugin({ name: 'Test', slug: 'test' }, { restrictionsXmlPath: 'custom-restrictions.xml' });
+      expect(typeof customCfg.mods?.android?.dangerous).toBe('function');
+      await customCfg.mods!.android!.dangerous!({ modRequest: { platformProjectRoot: tmp, projectRoot: tmp } });
+      expect(fs.readFileSync(destXml, 'utf8')).toContain('android:key="custom"');
+
+      // Missing custom restrictionsXmlPath throws contextual error.
+      const missingCfg = plugin({ name: 'Test', slug: 'test' }, { restrictionsXmlPath: 'does-not-exist.xml' });
+      expect(typeof missingCfg.mods?.android?.dangerous).toBe('function');
+      await expect(
+        missingCfg.mods!.android!.dangerous!({ modRequest: { platformProjectRoot: tmp, projectRoot: tmp } }),
+      ).rejects.toThrow(/Android app restrictions XML not found/);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -509,7 +539,7 @@ describe('Stage 3.1 hardening', () => {
     expect(view.queryByText(/Your paired cells are preserved/)).toBeNull();
     expect(view.queryByText('Try Offline Demo')).toBeNull();
     const scanBtn = view.getByLabelText('Scan QR code to pair cell');
-    const removeBtn = view.getByLabelText('Remove Acme US Prod');
+    const removeBtn = view.getByLabelText('Acme US Prod managed by organization');
     expect(scanBtn.props.accessibilityState?.disabled).toBe(true);
     expect(removeBtn.props.accessibilityState?.disabled).toBe(true);
     await fireEvent.press(removeBtn);

@@ -25,4 +25,4 @@ Remote supports two enterprise Tier-3 white-label / private-distribution models 
 ## Custody, Liability & IP Ownership Boundaries
 
 - **B1-Sovereign (default):** Customer retains sole ownership and custody of bundle IDs, store listings, signing keys, APNs `.p8` / FCM credentials, and bears responsibility for store account compliance and key-loss recovery.
-- **B1-Managed (opt-in):** Vendor operates strictly under scoped `Developer`-role individual API keys (never `App Manager`/`Admin`, `.p12`, or APNs `.p8`) with custody and liability allocated per the executed MSA and [`docs/trust-pack-lite/01-ip-indemnity-rider.md`](../../docs/trust-pack-lite/01-ip-indemnity-rider.md).
+- **B1-Managed (opt-in):** Vendor operates strictly under scoped `Developer`-role individual API keys (never `App Manager`/`Admin`/`Account Holder`, `.p12`, or APNs `.p8`) with custody and liability allocated per the executed MSA and [`docs/trust-pack-lite/01-ip-indemnity-rider.md`](../../docs/trust-pack-lite/01-ip-indemnity-rider.md).

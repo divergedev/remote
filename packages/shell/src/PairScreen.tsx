@@ -703,7 +703,11 @@ export function PairScreen() {
                 )}
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Remove ${cell.displayName}`}
+                  accessibilityLabel={
+                    isManaged
+                      ? `${cell.displayName} managed by organization`
+                      : `Remove ${cell.displayName}`
+                  }
                   accessibilityState={{ disabled: removeDisabled }}
                   accessibilityHint={
                     mdmLocked || isManaged ? 'Managed by your organization' : undefined

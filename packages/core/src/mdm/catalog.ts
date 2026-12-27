@@ -149,7 +149,10 @@ export async function reconcileDynamicModuleCatalog(
           redirect: 'error',
           signal: controller.signal,
         });
-        if (res.redirected || res.type === 'opaqueredirect' || !res.ok) {
+        if (res.redirected || res.type === 'opaqueredirect') {
+          throw new CatalogEntryError('policy_blocked', 'Module discovery redirect blocked by security policy.');
+        }
+        if (!res.ok) {
           throw new CatalogEntryError('unreachable', `Discovery failed (HTTP ${res.status}).`);
         }
         const ct = res.headers?.get('content-type') ?? '';

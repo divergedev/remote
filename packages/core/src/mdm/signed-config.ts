@@ -186,6 +186,15 @@ function validateSignedPolicy(rawPolicy: unknown, opts: PairingValidationOptions
   return out;
 }
 
+export function canonicalConfigUrlKey(raw: string): string {
+  const trimmed = raw.trim();
+  try {
+    return new URL(trimmed).toString();
+  } catch {
+    return trimmed;
+  }
+}
+
 export async function verifySignedOrgConfigEnvelope(
   rawEnvelope: unknown,
   opts: VerifySignedConfigOptions,
@@ -201,7 +210,8 @@ export async function verifySignedOrgConfigEnvelope(
   if (env.schema !== SIGNED_CONFIG_SCHEMA) {
     throw new SignedConfigError('INVALID_SCHEMA', `Expected schema "${SIGNED_CONFIG_SCHEMA}".`);
   }
-  if (typeof env.configUrl !== 'string' || env.configUrl.trim() !== opts.expectedConfigUrl.trim()) {
+  const expectedCanonicalUrl = canonicalConfigUrlKey(opts.expectedConfigUrl);
+  if (typeof env.configUrl !== 'string' || canonicalConfigUrlKey(env.configUrl) !== expectedCanonicalUrl) {
     throw new SignedConfigError('CONFIG_URL_MISMATCH', 'Envelope configUrl does not match pinned MDM configUrl.');
   }
   if (typeof env.serial !== 'number' || !Number.isSafeInteger(env.serial) || env.serial <= 0) {
@@ -298,9 +308,9 @@ export async function verifySignedOrgConfigEnvelope(
   }
 
   const serialStore = opts.serialStore ?? defaultSerialStore;
-  // Scope anti-rollback strictly to normalized expectedConfigUrl so changing orgId
-  // under the same pinned configUrl cannot roll back the serial counter.
-  const scopeKey = sha256Hex(opts.expectedConfigUrl.trim());
+  // Scope anti-rollback strictly to canonical expectedConfigUrl so changing orgId,
+  // host casing, or default :443 port cannot roll back the serial counter.
+  const scopeKey = sha256Hex(expectedCanonicalUrl);
   const lastSerial = await serialStore.getLastSerial(scopeKey);
   if (envelope.serial <= lastSerial) {
     throw new SignedConfigError(

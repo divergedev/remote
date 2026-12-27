@@ -328,24 +328,20 @@ export function encodeBase64Url(bytes: Uint8Array): string {
 
 export function decodeBase64Url(raw: string): Uint8Array {
   const cleaned = raw.trim();
-  if (!cleaned || !/^[A-Za-z0-9_-]+={0,2}$/.test(cleaned)) {
-    throw new Error('Invalid base64url string.');
+  if (!cleaned || !/^[A-Za-z0-9_-]+$/.test(cleaned)) {
+    throw new Error('Invalid unpadded base64url string.');
   }
-  if (cleaned.includes('=') && cleaned.length % 4 !== 0) {
-    throw new Error('Invalid base64url padding.');
-  }
-  const stripped = cleaned.replace(/=+$/, '');
-  const rem = stripped.length % 4;
+  const rem = cleaned.length % 4;
   if (rem === 1) {
     throw new Error('Invalid base64url length.');
   }
   const out: number[] = [];
-  for (let i = 0; i < stripped.length; i += 4) {
-    const c0 = B64_CHARS.indexOf(stripped[i].replace('-', '+').replace('_', '/'));
-    const c1 = B64_CHARS.indexOf(stripped[i + 1].replace('-', '+').replace('_', '/'));
-    const c2 = i + 2 < stripped.length ? B64_CHARS.indexOf(stripped[i + 2].replace('-', '+').replace('_', '/')) : -1;
-    const c3 = i + 3 < stripped.length ? B64_CHARS.indexOf(stripped[i + 3].replace('-', '+').replace('_', '/')) : -1;
-    if (c0 < 0 || c1 < 0 || (i + 2 < stripped.length && c2 < 0) || (i + 3 < stripped.length && c3 < 0)) {
+  for (let i = 0; i < cleaned.length; i += 4) {
+    const c0 = B64_CHARS.indexOf(cleaned[i].replace('-', '+').replace('_', '/'));
+    const c1 = B64_CHARS.indexOf(cleaned[i + 1].replace('-', '+').replace('_', '/'));
+    const c2 = i + 2 < cleaned.length ? B64_CHARS.indexOf(cleaned[i + 2].replace('-', '+').replace('_', '/')) : -1;
+    const c3 = i + 3 < cleaned.length ? B64_CHARS.indexOf(cleaned[i + 3].replace('-', '+').replace('_', '/')) : -1;
+    if (c0 < 0 || c1 < 0 || (i + 2 < cleaned.length && c2 < 0) || (i + 3 < cleaned.length && c3 < 0)) {
       throw new Error('Invalid base64url character.');
     }
     if (c2 < 0 && (c1 & 0x0f) !== 0) {

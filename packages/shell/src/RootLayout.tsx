@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
@@ -130,17 +130,25 @@ function RemoteShellInner() {
       const runId = ++mdmRunIdRef.current;
       const isStale = () => cancelled || mdmRunIdRef.current !== runId;
       const store = useSessionStore.getState();
+      const prevOrgPolicy = store.orgPolicy;
       store.setMdmStatus('loading');
       try {
         const parsed = parseRawManagedAppConfig(raw, { isDev: __DEV__ });
         if (isStale()) {
           return;
         }
-        store.setMdmPolicy(parsed.policy);
         const effectiveRequireFips = Boolean(
-          parsed.policy.requireFipsNativeCrypto ||
-            useSessionStore.getState().orgPolicy.requireFipsNativeCrypto,
+          prevOrgPolicy.requireFipsNativeCrypto || parsed.policy.requireFipsNativeCrypto,
         );
+        store.setMdmPolicy(parsed.policy);
+        if (
+          !coldStartBiometricEvaluatedRef.current &&
+          (parsed.policy.requireBiometricUnlock === true || prevOrgPolicy.requireBiometricUnlock === true) &&
+          useSessionStore.getState().pairedCells.length > 0
+        ) {
+          coldStartBiometricEvaluatedRef.current = true;
+          useSessionStore.getState().setBiometricLocked(true);
+        }
         if (parsed.configUrl) {
           const verified = await fetchAndVerifySignedOrgConfig({
             expectedConfigUrl: parsed.configUrl,
@@ -184,7 +192,14 @@ function RemoteShellInner() {
         }
       } catch (err) {
         if (!isStale()) {
-          store.setMdmPolicy(extractDefensiveMdmLockPolicy(raw));
+          const defensive = extractDefensiveMdmLockPolicy(raw);
+          store.setMdmPolicy({
+            ...defensive,
+            ...(prevOrgPolicy.requireBiometricUnlock ? { requireBiometricUnlock: true } : {}),
+            ...(prevOrgPolicy.requireFipsNativeCrypto ? { requireFipsNativeCrypto: true } : {}),
+            ...(prevOrgPolicy.disableClipboard ? { disableClipboard: true } : {}),
+            ...(prevOrgPolicy.disableExternalLinks ? { disableExternalLinks: true } : {}),
+          });
           store.setMdmStatus('error');
           store.setMdmBootstrapError(
             err instanceof Error ? err.message : 'MDM managed configuration verification failed.',
@@ -337,7 +352,7 @@ function RemoteShellInner() {
         setBiometricLocked(false);
       }
     } catch {
-      // Remain locked if biometric prompt fails unexpectedly.
+      setBiometricError('Biometric authentication failed or was canceled. Try again or sign out.');
     }
   };
 
@@ -383,13 +398,35 @@ function RemoteShellInner() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Retry loading organization configuration"
+                accessibilityState={{
+                  disabled: mdmStatus === 'loading',
+                  busy: mdmStatus === 'loading',
+                }}
+                disabled={mdmStatus === 'loading'}
                 onPress={() => {
                   void reconcileMdmRef.current?.(getManagedAppConfig(), false);
                 }}
-                style={[styles.mdmGatePrimaryBtn, { backgroundColor: theme.primary }]}
+                style={[
+                  styles.mdmGatePrimaryBtn,
+                  {
+                    backgroundColor: mdmStatus === 'loading' ? theme.surfaceAlt : theme.primary,
+                    borderColor: theme.border,
+                    borderWidth: mdmStatus === 'loading' ? 1 : 0,
+                    flexDirection: 'row',
+                    gap: 8,
+                  },
+                ]}
               >
-                <Text style={[styles.mdmGatePrimaryBtnText, { color: theme.primaryText }]}>
-                  Retry
+                {mdmStatus === 'loading' ? (
+                  <ActivityIndicator size="small" color={theme.textMuted} />
+                ) : null}
+                <Text
+                  style={[
+                    styles.mdmGatePrimaryBtnText,
+                    { color: mdmStatus === 'loading' ? theme.textMuted : theme.primaryText },
+                  ]}
+                >
+                  {mdmStatus === 'loading' ? 'Retrying…' : 'Retry'}
                 </Text>
               </Pressable>
               <Pressable
@@ -409,16 +446,17 @@ function RemoteShellInner() {
               </Pressable>
             </View>
             {showMdmDetails ? (
-              <View
+              <ScrollView
                 style={[
                   styles.mdmDetailsBox,
+                  styles.mdmDetailsScroll,
                   { backgroundColor: theme.dangerBg, borderColor: theme.danger },
                 ]}
               >
                 <Text style={[styles.mdmDetailsText, { color: theme.dangerText }]}>
                   {mdmBootstrapError}
                 </Text>
-              </View>
+              </ScrollView>
             ) : null}
           </View>
         ) : null}
@@ -435,6 +473,7 @@ function RemoteShellInner() {
               },
             ]}
           >
+            <ActivityIndicator size="small" color={theme.primary} />
             <Text style={[styles.deepLinkToastText, { color: theme.text }]}>
               Syncing organization configuration…
             </Text>
@@ -453,7 +492,7 @@ function RemoteShellInner() {
               },
             ]}
           >
-            <Text numberOfLines={2} style={[styles.deepLinkToastText, { color: theme.text }]}>
+            <Text numberOfLines={3} style={[styles.deepLinkToastText, { color: theme.text }]}>
               {contextNotice ?? storeContextNotice}
             </Text>
             <Pressable
@@ -513,8 +552,12 @@ function RemoteShellInner() {
             }
           }}
           onSignOut={async () => {
-            setBiometricError(null);
-            await signOut(queryClient);
+            try {
+              await signOut(queryClient);
+              setBiometricError(null);
+            } catch {
+              setBiometricError('Sign-out failed. Try again.');
+            }
           }}
         />
       </View>
@@ -629,6 +672,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 10,
     padding: 12,
+  },
+  mdmDetailsScroll: {
+    maxHeight: 160,
   },
   mdmDetailsText: {
     fontSize: 12,
