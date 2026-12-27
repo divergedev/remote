@@ -27,6 +27,8 @@ import {
   useRunDiff,
   useRunAutoMergeExplanation,
   useRunEventStream,
+  useRunSandboxLogStream,
+  useRunSandboxStatus,
   useSteerTask,
   useVerifyAuditChain,
 } from '../api/queries';
@@ -36,6 +38,7 @@ import { EscalateRunDialog } from '../components/EscalateRunDialog';
 import { ExplainAutoMergeCard } from '../components/ExplainAutoMergeCard';
 import { QuickSteerChips } from '../components/QuickSteerChips';
 import { RunAutoMergeExplanationCard } from '../components/RunAutoMergeExplanationCard';
+import { RunSandboxCard, shouldRenderRunSandboxCard } from '../components/RunSandboxCard';
 import { SaveRuleDialog } from '../components/SaveRuleDialog';
 import { SessionErrorBanner } from '@divergedev/remote-core';
 import { SlideToConfirm } from '@divergedev/remote-core';
@@ -77,6 +80,7 @@ export default function RunWorkbenchScreen() {
   const [annotationStatus, setAnnotationStatus] = useState('');
   const [ruleDlgOpen, setRuleDlgOpen] = useState(false);
   const [escalateDlgOpen, setEscalateDlgOpen] = useState(false);
+  const [sandboxLogsOpen, setSandboxLogsOpen] = useState(false);
 
   const { data: identity } = useCallerIdentity();
   const { data: detail, isLoading } = useRunDetail(workflowId);
@@ -88,6 +92,12 @@ export default function RunWorkbenchScreen() {
     error: explanationErr,
     refetch: refetchExplanation,
   } = useRunAutoMergeExplanation(workflowId);
+  const { data: sandboxStatus } = useRunSandboxStatus(workflowId);
+  const sandboxLogs = useRunSandboxLogStream(
+    workflowId,
+    sandboxLogsOpen,
+    Boolean(sandboxStatus?.active),
+  );
   const { events, connected, reconnect, clearEvents } = useRunEventStream(workflowId);
 
   const abortTask = useAbortTask();
@@ -800,6 +810,19 @@ export default function RunWorkbenchScreen() {
           }
         }}
       />
+      {shouldRenderRunSandboxCard(sandboxStatus) ? (
+        <RunSandboxCard
+          status={sandboxStatus}
+          logsOpen={sandboxLogsOpen}
+          onToggleLogs={() => setSandboxLogsOpen((v) => !v)}
+          lines={sandboxLogs.lines}
+          connected={sandboxLogs.connected}
+          truncated={sandboxLogs.truncated}
+          streamError={sandboxLogs.error}
+          onClearLogs={sandboxLogs.clearLines}
+          onReconnect={sandboxLogs.reconnect}
+        />
+      ) : null}
       <PluginSlots
         slot="run.detail.links"
         context={{
