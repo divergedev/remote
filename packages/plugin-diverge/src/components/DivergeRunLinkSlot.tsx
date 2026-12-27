@@ -1,12 +1,15 @@
-import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { isSafeHttpUrl, openAuthUrl, useTheme, type PluginSlotProps } from '@divergedev/remote-core';
 import {
   formatAgentTaskPhase,
+  isEnvironmentHibernated,
   useDivergeAgentTasks,
   useDivergeCell,
+  useDivergeEnvironments,
   useDivergePreviewGroups,
+  useWakeEnvironment,
 } from '../api/queries';
 import { AgentTaskPhase } from '../gen/diverge/v1alpha1/agenttask_pb';
 
@@ -84,6 +87,10 @@ export function DivergeRunLinkSlot(props: PluginSlotProps) {
   const divergeCell = useDivergeCell();
   const tasksQ = useDivergeAgentTasks();
   const groupsQ = useDivergePreviewGroups();
+  const envsQ = useDivergeEnvironments();
+  const wakeEnv = useWakeEnvironment();
+  const [pendingWakes, setPendingWakes] = useState<Record<string, boolean>>({});
+  const [wakeError, setWakeError] = useState<string | null>(null);
 
   const candidateIds = useMemo(
     () => collectCandidateRunIds((props.context ?? {}) as RunLinkSlotContext),
@@ -106,11 +113,42 @@ export function DivergeRunLinkSlot(props: PluginSlotProps) {
     return groups.filter((grp) => matchesPreviewGroup(grp, candidateIds));
   }, [divergeCell, candidateIds, groupsQ.data?.previewGroups]);
 
+  const matchedEnvs = useMemo(() => {
+    if (!divergeCell || candidateIds.length === 0) {
+      return [];
+    }
+    const envs = envsQ.data?.environments ?? [];
+    return envs.filter((env) => {
+      const labelRunId = env.labels?.['converge.divergedev.io/run-id']?.trim();
+      return Boolean(labelRunId) && candidateIds.includes(labelRunId);
+    });
+  }, [divergeCell, candidateIds, envsQ.data?.environments]);
+
+  const handleWakeEnv = async (namespace: string, name: string) => {
+    const key = `${namespace}/${name}`;
+    setWakeError(null);
+    setPendingWakes((cur) => ({ ...cur, [key]: true }));
+    try {
+      await wakeEnv.mutateAsync({ namespace, name });
+    } catch (err) {
+      setWakeError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPendingWakes((cur) => {
+        if (!cur[key]) {
+          return cur;
+        }
+        const next = { ...cur };
+        delete next[key];
+        return next;
+      });
+    }
+  };
+
   if (!divergeCell) {
     return null;
   }
 
-  if (matchedTasks.length === 0 && matchedGroups.length === 0) {
+  if (matchedTasks.length === 0 && matchedGroups.length === 0 && matchedEnvs.length === 0) {
     return (
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <View style={styles.info}>
@@ -134,6 +172,14 @@ export function DivergeRunLinkSlot(props: PluginSlotProps) {
   return (
     <View style={styles.stack}>
       <Text style={[styles.eyebrow, { color: theme.textMuted }]}>DIVERGE SANDBOXES & PREVIEWS</Text>
+      {wakeError ? (
+        <View
+          accessibilityRole="alert"
+          style={[styles.card, { backgroundColor: theme.surfaceAlt, borderColor: theme.danger }]}
+        >
+          <Text style={[styles.meta, { color: theme.danger }]}>{wakeError}</Text>
+        </View>
+      ) : null}
 
       {matchedTasks.map((task) => {
         const phase = task.status?.phase ?? AgentTaskPhase.UNSPECIFIED;
@@ -201,6 +247,76 @@ export function DivergeRunLinkSlot(props: PluginSlotProps) {
                 style={[styles.btn, { borderColor: theme.primary, backgroundColor: theme.surfaceAlt }]}
               >
                 <Text style={[styles.btnText, { color: theme.primary }]}>Inspect Group →</Text>
+              </Pressable>
+            </View>
+          </View>
+        );
+      })}
+
+      {matchedEnvs.map((env) => {
+        const key = `${env.namespace}/${env.name}`;
+        const href = `/p/diverge/envs/${encodeURIComponent(env.namespace)}/${encodeURIComponent(env.name)}`;
+        const hibernated = isEnvironmentHibernated(env);
+        const isWaking = Boolean(pendingWakes[key]);
+        const rawUrl = env.status?.url ?? '';
+        const safeUrl = rawUrl && isSafeHttpUrl(rawUrl) ? rawUrl : '';
+        return (
+          <View
+            key={`env:${key}`}
+            style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
+          >
+            <View style={styles.info}>
+              <Text style={[styles.kind, { color: theme.textMuted }]}>ENVIRONMENT</Text>
+              <Text style={[styles.title, { color: theme.text }]}>{env.name}</Text>
+              <Text style={[styles.meta, { color: theme.textMuted }]}>
+                {hibernated ? 'HIBERNATED' : env.status?.phase || 'UNKNOWN'} · {env.namespace}
+              </Text>
+            </View>
+            <View style={styles.actions}>
+              {hibernated || isWaking ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={isWaking ? `Waking preview for ${env.name}` : `Wake preview for ${env.name}`}
+                  disabled={isWaking}
+                  onPress={() => void handleWakeEnv(env.namespace, env.name)}
+                  style={[
+                    styles.btn,
+                    {
+                      borderColor: theme.primary,
+                      backgroundColor: isWaking ? theme.surfaceAlt : theme.primary,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 6,
+                    },
+                  ]}
+                >
+                  {isWaking ? <ActivityIndicator size="small" color={theme.primary} /> : null}
+                  <Text
+                    style={[
+                      styles.btnText,
+                      { color: isWaking ? theme.primary : theme.primaryText },
+                    ]}
+                  >
+                    {isWaking ? 'Waking…' : 'Wake Preview'}
+                  </Text>
+                </Pressable>
+              ) : safeUrl ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open preview for ${env.name}`}
+                  onPress={() => void openAuthUrl(safeUrl)}
+                  style={[styles.btn, { borderColor: theme.border, backgroundColor: theme.surfaceAlt }]}
+                >
+                  <Text style={[styles.btnText, { color: theme.text }]}>Open Preview ↗</Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Inspect environment ${env.name}`}
+                onPress={() => router.push(href as never)}
+                style={[styles.btn, { borderColor: theme.primary, backgroundColor: theme.surfaceAlt }]}
+              >
+                <Text style={[styles.btnText, { color: theme.primary }]}>Inspect Env →</Text>
               </Pressable>
             </View>
           </View>
