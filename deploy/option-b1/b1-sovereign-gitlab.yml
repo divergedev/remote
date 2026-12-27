@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+# Option B1-Sovereign customer-side signing template (GitLab CI).
+# Zero vendor key custody: customer runners hold all signing keys and APNs/FCM secrets.
+stages: [verify_provenance, sign]
+
+verify_unsigned_artifact:
+  stage: verify_provenance
+  script:
+    - curl -fsSL "${UNSIGNED_ARTIFACT_URL}" -o unsigned.bundle
+    - echo "${EXPECTED_ARTIFACT_SHA256}  unsigned.bundle" | sha256sum -c -
+    - cosign verify-blob-attestation --certificate-oidc-issuer https://token.actions.githubusercontent.com unsigned.bundle
+  artifacts:
+    paths: [unsigned.bundle]
+    expire_in: 1 day
+
+sign_customer_release:
+  stage: sign
+  when: manual
+  needs: [verify_unsigned_artifact]
+  script:
+    - |
+      if [ "${TARGET_PLATFORM}" = "android" ]; then
+        jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore "${ANDROID_UPLOAD_KEYSTORE}" unsigned.bundle "${ANDROID_UPLOAD_ALIAS}"
+      else
+        xcodebuild -exportArchive -archivePath unsigned.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath dist/ios
+      fi

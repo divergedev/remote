@@ -181,4 +181,10 @@ export type AnyDiscoveredBundle = DiscoveredPairingBundle | DiscoveredV3Bundle;
 export interface OrgPolicy {
   disableClipboard?: boolean;
   disableExternalLinks?: boolean;
+  lockOrgConfig?: boolean;
+  requireBiometricUnlock?: boolean;
+  requireFipsNativeCrypto?: boolean;
+  allowedModuleOrigins?: string[];
+  maxContextScopes?: ModuleContextScope[];
+  maxDataTier?: number;
 }

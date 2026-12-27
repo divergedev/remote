@@ -106,6 +106,8 @@ export function PairScreen() {
   const switchCell = useSessionStore((s) => s.switchCell);
   const removeCell = useSessionStore((s) => s.removeCell);
   const demoMode = useSessionStore((s) => s.demoMode);
+  const orgPolicy = useSessionStore((s) => s.orgPolicy);
+  const mdmLocked = orgPolicy.lockOrgConfig === true;
   const enterDemoMode = useSessionStore((s) => s.enterDemoMode);
 
   const [input, setInput] = useState('');
@@ -361,6 +363,16 @@ export function PairScreen() {
   return (
     <ScrollView style={{ backgroundColor: theme.bg }} contentContainerStyle={styles.container}>
       <Text style={[styles.heading, { color: theme.text }]}>Connect a Converge Cell</Text>
+      {mdmLocked ? (
+        <View
+          accessibilityRole="alert"
+          style={[styles.errBox, { backgroundColor: theme.warnBg, borderColor: theme.warn }]}
+        >
+          <Text style={{ color: theme.warnText, fontSize: 13, fontWeight: '600' }}>
+            Managed by Organization MDM — manual pairing is disabled.
+          </Text>
+        </View>
+      ) : null}
       <Text style={[styles.hint, { color: theme.textMuted }]}>
         Paste the zero-secret pairing JSON or cell API URL from Studio. Authentication uses OIDC PKCE with
         Universal Links / App Links.
@@ -396,6 +408,7 @@ export function PairScreen() {
 
       <TextInput
         {...ZERO_PHI_TEXT_INPUT_PROPS}
+        editable={!mdmLocked}
         value={input}
         onChangeText={setInput}
         placeholder='{"apiUrl":"https://api.example.com","region":"us"}'
@@ -438,11 +451,11 @@ export function PairScreen() {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Discover and connect cell"
-        disabled={busy || !input.trim()}
+        disabled={mdmLocked || busy || !input.trim()}
         onPress={() => void handleDiscover(input)}
         style={[
           styles.primaryBtn,
-          { backgroundColor: busy || !input.trim() ? theme.border : theme.primary },
+          { backgroundColor: mdmLocked || busy || !input.trim() ? theme.border : theme.primary },
         ]}
       >
         <Text style={[styles.primaryBtnText, { color: theme.primaryText }]}>
@@ -450,25 +463,27 @@ export function PairScreen() {
         </Text>
       </Pressable>
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={demoMode ? 'Return to Offline Demo' : 'Try Offline Demo'}
-        disabled={busy}
-        onPress={() => {
-          if (!demoMode) {
-            enterDemoMode(qc);
-          }
-          router.replace('/p/ext/demo-spend/overview' as never);
-        }}
-        style={[
-          styles.secondaryBtn,
-          { borderColor: theme.border, paddingVertical: 10, alignItems: 'center' },
-        ]}
-      >
-        <Text style={{ color: theme.text, fontSize: 13, fontWeight: '700' }}>
-          {demoMode ? 'Return to Offline Demo' : 'Try Offline Demo'}
-        </Text>
-      </Pressable>
+      {!mdmLocked ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={demoMode ? 'Return to Offline Demo' : 'Try Offline Demo'}
+          disabled={busy}
+          onPress={() => {
+            if (!demoMode) {
+              enterDemoMode(qc);
+            }
+            router.replace('/p/ext/demo-spend/overview' as never);
+          }}
+          style={[
+            styles.secondaryBtn,
+            { borderColor: theme.border, paddingVertical: 10, alignItems: 'center' },
+          ]}
+        >
+          <Text style={{ color: theme.text, fontSize: 13, fontWeight: '700' }}>
+            {demoMode ? 'Return to Offline Demo' : 'Try Offline Demo'}
+          </Text>
+        </Pressable>
+      ) : null}
       {!demoMode && pairedCells.length > 0 ? (
         <Text style={{ color: theme.textMuted, fontSize: 12, textAlign: 'center' }}>
           Your paired cells are preserved when you exit Demo Mode.

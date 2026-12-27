@@ -108,6 +108,7 @@ export function buildExpoConfig(
     },
     plugins: [
       'expo-router',
+      '@divergedev/remote-mdm-config',
       [
         'expo-build-properties',
         {

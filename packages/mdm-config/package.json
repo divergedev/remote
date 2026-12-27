@@ -1,0 +1,15 @@
+{
+  "name": "@divergedev/remote-mdm-config",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./app.plugin": "./app.plugin.js"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "platforms": ["ios", "android"],
+  "ios": {
+    "modules": ["RemoteMdmConfigModule"],
+    "appDelegateSubscribers": ["RemotePrivacyCurtainSubscriber"]
+  },
+  "android": {
+    "modules": ["dev.diverge.remote.mdm.RemoteMdmConfigModule"]
+  }
+}

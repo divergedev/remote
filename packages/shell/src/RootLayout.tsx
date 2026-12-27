@@ -6,7 +6,10 @@ import { StatusBar } from 'expo-status-bar';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  applyManagedOrgConfig,
   createRemoteQueryClient,
+  fetchAndVerifySignedOrgConfig,
+  parseRawManagedAppConfig,
   PrivacyVeil,
   RemoteAppProvider,
   resolveOriginFirstDeepLink,
@@ -16,6 +19,12 @@ import {
   useTheme,
   type RemotePlugin,
 } from '@divergedev/remote-core';
+import {
+  getManagedAppConfig,
+  subscribeManagedAppConfig,
+  verifyEd25519Native,
+  type RawManagedAppConfig,
+} from '@divergedev/remote-mdm-config';
 
 const ROUTE_RESERVED_QUERY_KEYS = new Set([
   'cell',
@@ -65,6 +74,7 @@ function RemoteShellInner() {
   const setStoreContextNotice = useSessionStore((s) => s.setContextNotice);
   const privacyVeilVisible = useSessionStore((s) => s.privacyVeilVisible);
   const biometricLocked = useSessionStore((s) => s.biometricLocked);
+  const mdmBootstrapError = useSessionStore((s) => s.mdmBootstrapError);
   const markBackgrounded = useSessionStore((s) => s.markBackgrounded);
   const markForegrounded = useSessionStore((s) => s.markForegrounded);
   const setBiometricLocked = useSessionStore((s) => s.setBiometricLocked);
@@ -97,6 +107,61 @@ function RemoteShellInner() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      return;
+    }
+    let cancelled = false;
+
+    const reconcileMdm = async (raw: RawManagedAppConfig | null) => {
+      if (!raw || cancelled) {
+        return;
+      }
+      const store = useSessionStore.getState();
+      try {
+        const parsed = parseRawManagedAppConfig(raw, { isDev: __DEV__ });
+        store.setMdmPolicy(parsed.policy);
+        if (parsed.configUrl) {
+          const verified = await fetchAndVerifySignedOrgConfig({
+            expectedConfigUrl: parsed.configUrl,
+            pinnedKeys: parsed.pinnedKeys,
+            requireFipsNativeCrypto: parsed.policy.requireFipsNativeCrypto,
+            nativeVerifier: verifyEd25519Native,
+            isDev: __DEV__,
+          });
+          if (cancelled) {
+            return;
+          }
+          await applyManagedOrgConfig({
+            source: 'mdm',
+            verified,
+            queryClient,
+            mdmPolicy: parsed.policy,
+            validationOpts: { isDev: __DEV__ },
+          });
+        }
+        if (!cancelled) {
+          store.setMdmBootstrapError(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          store.setMdmBootstrapError(
+            err instanceof Error ? err.message : 'MDM managed configuration verification failed.',
+          );
+        }
+      }
+    };
+
+    void reconcileMdm(getManagedAppConfig());
+    const unsub = subscribeManagedAppConfig((nextRaw) => {
+      void reconcileMdm(nextRaw);
+    });
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [queryClient]);
 
   useEffect(() => {
     if (Platform.OS === 'web') {
@@ -211,6 +276,11 @@ function RemoteShellInner() {
       const hasHw = await LocalAuth.hasHardwareAsync();
       const enrolled = await LocalAuth.isEnrolledAsync();
       if (!hasHw || !enrolled) {
+        if (useSessionStore.getState().orgPolicy.requireBiometricUnlock) {
+          setBiometricLocked(true);
+          showContextNotice('Biometric unlock is required by your organization policy.');
+          return;
+        }
         setBiometricLocked(false);
         return;
       }
@@ -246,7 +316,25 @@ function RemoteShellInner() {
           <Stack.Screen name="runs/[id]" options={{ title: 'Run Workbench' }} />
           <Stack.Screen name="incidents/[id]" options={{ title: 'Incident War Room' }} />
         </Stack>
-        {(contextNotice || storeContextNotice) && !deepLinkError ? (
+        {mdmBootstrapError ? (
+          <View
+            accessibilityRole="alert"
+            accessibilityLiveRegion="assertive"
+            style={[
+              styles.deepLinkToast,
+              {
+                bottom: toastBottom,
+                backgroundColor: theme.dangerBg,
+                borderColor: theme.danger,
+              },
+            ]}
+          >
+            <Text numberOfLines={3} style={[styles.deepLinkToastText, { color: theme.dangerText }]}>
+              MDM policy error (fail-closed): {mdmBootstrapError}
+            </Text>
+          </View>
+        ) : null}
+        {(contextNotice || storeContextNotice) && !deepLinkError && !mdmBootstrapError ? (
           <View
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"

@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+# Option B1-Sovereign customer-side signing workflow (GitHub Actions).
+# Zero vendor key custody: customer CI verifies SHA-256 + SLSA provenance of unsigned
+# .xcarchive / .aab artifacts and signs them with customer-owned Apple/Google keys.
+name: B1-Sovereign Sign & Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_url:
+        description: HTTPS URL of unsigned Remote .xcarchive/.aab bundle
+        required: true
+      expected_sha256:
+        description: Expected SHA-256 hex digest of the unsigned artifact
+        required: true
+      platform:
+        description: ios or android
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  sign:
+    runs-on: macos-15
+    steps:
+      - name: Download unsigned artifact & verify SHA-256 + SLSA provenance
+        run: |
+          curl -fsSL "${{ inputs.artifact_url }}" -o unsigned.bundle
+          echo "${{ inputs.expected_sha256 }}  unsigned.bundle" | shasum -a 256 -c -
+          gh attestation verify unsigned.bundle --owner divergedev
+      - name: Sign with customer-owned key & publish (iOS)
+        if: inputs.platform == 'ios'
+        run: |
+          xcodebuild -exportArchive -archivePath unsigned.xcarchive \
+            -exportOptionsPlist ExportOptions.plist -exportPath dist/ios
+          xcrun altool --upload-app --type ios --file dist/ios/*.ipa \
+            --apiKey "${{ secrets.ASC_KEY_ID }}" --apiIssuer "${{ secrets.ASC_ISSUER_ID }}"
+      - name: Sign with customer-owned upload key (Android)
+        if: inputs.platform == 'android'
+        run: |
+          jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
+            -keystore "${{ secrets.ANDROID_UPLOAD_KEYSTORE }}" \
+            unsigned.bundle "${{ secrets.ANDROID_UPLOAD_ALIAS }}"

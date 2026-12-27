@@ -63,6 +63,8 @@
       "^@divergedev/remote-shell$": "<rootDir>/../../packages/shell/src/index.ts",
       "^@divergedev/remote-shell/metro$": "<rootDir>/../../packages/shell/metro.cjs",
       "^@divergedev/remote-shell/(.*)$": "<rootDir>/../../packages/shell/src/$1",
+      "^@divergedev/remote-mdm-config$": "<rootDir>/../../packages/mdm-config/src/index.ts",
+      "^@divergedev/remote-mdm-config/(.*)$": "<rootDir>/../../packages/mdm-config/src/$1",
       "^@/(.*)$": "<rootDir>/$1"
     },
     "setupFiles": [

@@ -4,7 +4,8 @@ import { create } from 'zustand';
 import { authAdapter } from '../api/auth';
 import type { ParsedConvergeError } from '../api/errors';
 import { useUIStore } from './ui-store';
-import { logicalKeyFor, type CellConfig, type OrgPolicy } from '../types/cell';
+import { computeTokenKey, logicalKeyFor, type CellConfig, type OrgPolicy } from '../types/cell';
+import { computeEffectiveOrgPolicy } from '../mdm/policy';
 
 export const BIOMETRIC_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
@@ -94,9 +95,31 @@ export interface SessionState {
   errorsByKey: Record<string, ParsedConvergeError>;
   moduleAuthStatus: Record<string, ModuleAuthStatus>;
   orgPolicy: OrgPolicy;
-  addOrUpdateCell: (cell: CellConfig, queryClient: QueryClient, activate?: boolean) => void;
-  addOrUpdateCells: (cells: CellConfig[], queryClient: QueryClient, activateCellUrl?: string | null) => void;
-  removeCell: (apiBaseUrl: string, queryClient: QueryClient) => Promise<void>;
+  managedOrgIds: Record<string, 'mdm' | 'signed'>;
+  mdmPolicy: OrgPolicy;
+  signedPoliciesByOrg: Record<string, OrgPolicy>;
+  identityPolicy: OrgPolicy;
+  mdmBootstrapError: string | null;
+  addOrUpdateCell: (
+    cell: CellConfig,
+    queryClient: QueryClient,
+    activate?: boolean,
+    source?: 'interactive' | 'mdm' | 'signed',
+  ) => void;
+  addOrUpdateCells: (
+    cells: CellConfig[],
+    queryClient: QueryClient,
+    activateCellUrl?: string | null,
+    source?: 'interactive' | 'mdm' | 'signed',
+  ) => void;
+  removeCell: (apiBaseUrl: string, queryClient: QueryClient, forceManaged?: boolean) => Promise<void>;
+  applyManagedOrgCells: (
+    orgId: string,
+    source: 'mdm' | 'signed',
+    nextCellsForOrg: CellConfig[],
+    queryClient: QueryClient,
+    activateCellUrl?: string | null,
+  ) => { removedCells: CellConfig[]; rotatedCells: CellConfig[] };
   switchCell: (apiBaseUrl: string, queryClient: QueryClient) => void;
   setPrincipalId: (principalId: string | null, expectedCellUrl?: string | null, expectedEpoch?: number) => void;
   signOut: (
@@ -116,6 +139,10 @@ export interface SessionState {
   setModuleAuthStatus: (logicalKey: string, status: ModuleAuthStatus) => void;
   clearModuleAuthStatus: (logicalKey: string) => void;
   setOrgPolicy: (policy: OrgPolicy) => void;
+  setMdmPolicy: (policy: OrgPolicy) => void;
+  setSignedOrgPolicy: (orgId: string, policy: OrgPolicy) => void;
+  setIdentityPolicy: (policy: OrgPolicy) => void;
+  setMdmBootstrapError: (err: string | null) => void;
   getActiveCell: () => CellConfig | null;
   getCellsByPlane: (plane: string) => CellConfig[];
   getActiveCellForPlane: (plane: string) => CellConfig | null;
@@ -139,8 +166,24 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   errorsByKey: emptyMap<ParsedConvergeError>(),
   moduleAuthStatus: emptyMap<ModuleAuthStatus>(),
   orgPolicy: {},
+  managedOrgIds: emptyMap<'mdm' | 'signed'>(),
+  mdmPolicy: {},
+  signedPoliciesByOrg: emptyMap<OrgPolicy>(),
+  identityPolicy: {},
+  mdmBootstrapError: null,
 
-  addOrUpdateCell(cell, queryClient, activate = true) {
+  addOrUpdateCell(cell, queryClient, activate = true, source = 'interactive') {
+    if (source === 'interactive') {
+      if (get().orgPolicy.lockOrgConfig === true) {
+        throw new Error('MDM_LOCKED: Manual cell pairing is disabled by organization MDM policy.');
+      }
+      const normOrg = (cell.orgId ?? '').trim().toLowerCase();
+      if (normOrg && Object.prototype.hasOwnProperty.call(get().managedOrgIds, normOrg)) {
+        throw new Error(
+          `MANAGED_ORG_IMMUTABLE: Organization "${normOrg}" is managed by MDM/signed config and cannot be modified by QR or manual pairing.`,
+        );
+      }
+    }
     const conflictErr = checkCellConflict(get().pairedCells, cell);
     if (conflictErr) {
       throw new Error(conflictErr);
@@ -167,9 +210,22 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
   },
 
-  addOrUpdateCells(cells, queryClient, activateCellUrl = null) {
+  addOrUpdateCells(cells, queryClient, activateCellUrl = null, source = 'interactive') {
     if (cells.length === 0) {
       return;
+    }
+    if (source === 'interactive') {
+      if (get().orgPolicy.lockOrgConfig === true) {
+        throw new Error('MDM_LOCKED: Manual cell pairing is disabled by organization MDM policy.');
+      }
+      for (const cell of cells) {
+        const normOrg = (cell.orgId ?? '').trim().toLowerCase();
+        if (normOrg && Object.prototype.hasOwnProperty.call(get().managedOrgIds, normOrg)) {
+          throw new Error(
+            `MANAGED_ORG_IMMUTABLE: Organization "${normOrg}" is managed by MDM/signed config and cannot be modified by QR or manual pairing.`,
+          );
+        }
+      }
     }
     const batchUrls = new Set<string>();
     const acceptedInBatch: CellConfig[] = [];
@@ -218,10 +274,21 @@ export const useSessionStore = create<SessionState>((set, get) => ({
     }
   },
 
-  async removeCell(apiBaseUrl, queryClient) {
+  async removeCell(apiBaseUrl, queryClient, forceManaged = false) {
     const removedCell = get().pairedCells.find((c) => c.apiBaseUrl === apiBaseUrl);
     if (!removedCell) {
       return;
+    }
+    if (!forceManaged) {
+      if (get().orgPolicy.lockOrgConfig === true) {
+        throw new Error('MDM_LOCKED: Removing cells is disabled by organization MDM policy.');
+      }
+      const normOrg = (removedCell.orgId ?? '').trim().toLowerCase();
+      if (normOrg && Object.prototype.hasOwnProperty.call(get().managedOrgIds, normOrg)) {
+        throw new Error(
+          `MANAGED_ORG_IMMUTABLE: Cell belongs to managed organization "${normOrg}" and cannot be removed manually.`,
+        );
+      }
     }
     const removedLogicalKey = cellLogicalKey(removedCell);
     const nextCells = get().pairedCells.filter((c) => c.apiBaseUrl !== apiBaseUrl);
@@ -469,6 +536,135 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   setOrgPolicy(policy) {
     set({ orgPolicy: { ...policy } });
+  },
+
+  setMdmPolicy(policy) {
+    set((s) => {
+      const mdmPolicy = { ...policy };
+      return {
+        mdmPolicy,
+        orgPolicy: computeEffectiveOrgPolicy({
+          mdm: mdmPolicy,
+          signedOrgs: Object.values(s.signedPoliciesByOrg),
+          identity: s.identityPolicy,
+        }),
+      };
+    });
+  },
+
+  setSignedOrgPolicy(orgId, policy) {
+    const key = orgId.trim().toLowerCase();
+    set((s) => {
+      const nextSigned = cloneMap(s.signedPoliciesByOrg);
+      nextSigned[key] = { ...policy };
+      return {
+        signedPoliciesByOrg: nextSigned,
+        orgPolicy: computeEffectiveOrgPolicy({
+          mdm: s.mdmPolicy,
+          signedOrgs: Object.values(nextSigned),
+          identity: s.identityPolicy,
+        }),
+      };
+    });
+  },
+
+  setIdentityPolicy(policy) {
+    set((s) => {
+      const identityPolicy = { ...policy };
+      return {
+        identityPolicy,
+        orgPolicy: computeEffectiveOrgPolicy({
+          mdm: s.mdmPolicy,
+          signedOrgs: Object.values(s.signedPoliciesByOrg),
+          identity: identityPolicy,
+        }),
+      };
+    });
+  },
+
+  setMdmBootstrapError(err) {
+    set({ mdmBootstrapError: err });
+  },
+
+  applyManagedOrgCells(orgId, source, nextCellsForOrg, queryClient, activateCellUrl = null) {
+    const normOrg = orgId.trim().toLowerCase();
+    const state = get();
+    const prevForOrg = state.pairedCells.filter(
+      (c) => (c.orgId ?? '').trim().toLowerCase() === normOrg,
+    );
+    const otherCells = state.pairedCells.filter(
+      (c) => (c.orgId ?? '').trim().toLowerCase() !== normOrg,
+    );
+
+    const nextByLogicalKey = new Map<string, CellConfig>();
+    for (const next of nextCellsForOrg) {
+      nextByLogicalKey.set(cellLogicalKey(next), next);
+    }
+
+    const removedCells: CellConfig[] = [];
+    const rotatedCells: CellConfig[] = [];
+    for (const prev of prevForOrg) {
+      const lk = cellLogicalKey(prev);
+      const replacement = nextByLogicalKey.get(lk);
+      if (!replacement) {
+        removedCells.push(prev);
+      } else if (computeTokenKey(prev) !== computeTokenKey(replacement)) {
+        rotatedCells.push(prev);
+      }
+    }
+
+    const nextCells = [...otherCells, ...nextCellsForOrg];
+    const activeStillExists =
+      state.activeCellUrl && nextCells.some((c) => c.apiBaseUrl === state.activeCellUrl);
+    const nextActive =
+      activeStillExists
+        ? state.activeCellUrl
+        : activateCellUrl && nextCells.some((c) => c.apiBaseUrl === activateCellUrl)
+          ? activateCellUrl
+          : nextCells[0]?.apiBaseUrl ?? null;
+
+    const nextErrors = cloneMap(state.errorsByKey);
+    const nextModuleStatus = cloneMap(state.moduleAuthStatus);
+    for (const gone of [...removedCells, ...rotatedCells]) {
+      const lk = cellLogicalKey(gone);
+      delete nextErrors[gone.apiBaseUrl];
+      delete nextErrors[lk];
+      delete nextModuleStatus[lk];
+    }
+    for (const next of nextCellsForOrg) {
+      if ((next.plane ?? 'converge').trim().toLowerCase() === 'module') {
+        const lk = cellLogicalKey(next);
+        if (!Object.prototype.hasOwnProperty.call(nextModuleStatus, lk)) {
+          nextModuleStatus[lk] = 'needs_sign_in';
+        }
+      }
+    }
+
+    const nextManaged = cloneMap(state.managedOrgIds);
+    nextManaged[normOrg] = source;
+
+    const activeChanged = nextActive !== state.activeCellUrl;
+    if (activeChanged || removedCells.length > 0 || rotatedCells.length > 0) {
+      void queryClient.cancelQueries();
+      queryClient.clear();
+    }
+    if (activeChanged) {
+      useUIStore.getState().resetTransientState();
+    }
+
+    set((s) => ({
+      pairedCells: nextCells,
+      activeCellUrl: nextActive,
+      principalId: activeChanged ? null : s.principalId,
+      sessionEpoch: activeChanged ? s.sessionEpoch + 1 : s.sessionEpoch,
+      cellsRevision: s.cellsRevision + 1,
+      managedOrgIds: nextManaged,
+      errorsByKey: nextErrors,
+      moduleAuthStatus: nextModuleStatus,
+      lastError: nextLastError(nextErrors),
+    }));
+
+    return { removedCells, rotatedCells };
   },
 
   getActiveCell() {

@@ -25,6 +25,7 @@ describe('buildExpoConfig', () => {
     expect(cfg.updates).toBeUndefined();
 
     expect(findPlugin(cfg.plugins, 'expo-updates')).toBeUndefined();
+    expect(findPlugin(cfg.plugins, '@divergedev/remote-mdm-config')).toBe('@divergedev/remote-mdm-config');
     expect(findPlugin(cfg.plugins, 'expo-build-properties')).toEqual([
       'expo-build-properties',
       {

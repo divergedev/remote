@@ -13,7 +13,9 @@
       "@divergedev/remote-plugin-modules": ["./packages/plugin-modules/src/index.ts"],
       "@divergedev/remote-plugin-modules/*": ["./packages/plugin-modules/src/*"],
       "@divergedev/remote-shell": ["./packages/shell/src/index.ts"],
-      "@divergedev/remote-shell/*": ["./packages/shell/src/*"]
+      "@divergedev/remote-shell/*": ["./packages/shell/src/*"],
+      "@divergedev/remote-mdm-config": ["./packages/mdm-config/src/index.ts"],
+      "@divergedev/remote-mdm-config/*": ["./packages/mdm-config/src/*"]
     }
   }
 }

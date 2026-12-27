@@ -49,9 +49,10 @@ jobs:
         run: |
           node scripts/verify-web-e2e.mjs apps/remote/dist-web chromium
           node scripts/verify-web-e2e.mjs apps/remote/dist-web webkit
-      - name: Verify OpenAPI parity, CLI conformance, Mode A edge & SBOM parser tests
+      - name: Verify OpenAPI parity, Option B1 guardrails, CLI conformance, Mode A edge & SBOM parser tests
         run: |
           node scripts/verify-openapi-parity.mjs
+          node scripts/verify-option-b1-guardrails.mjs
           node --test packages/module-cli/test/cli.test.mjs deploy/mode-a-callback/edge-worker.test.mjs scripts/generate-sbom.test.mjs
       - name: Generate and verify multi-ecosystem SBOM (zero strong-copyleft licenses)
         run: node scripts/generate-sbom.mjs --check --out dist/sbom.cdx.json --notices dist/THIRD_PARTY_NOTICES.md

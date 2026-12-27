@@ -1,0 +1,22 @@
+{
+  "schema": "remote.option-b1.policy.v1",
+  "defaultMode": "b1-sovereign",
+  "managedMode": {
+    "allowedAppleKeyRoles": ["DEVELOPER"],
+    "forbiddenAppleKeyRoles": ["APP_MANAGER", "ADMIN", "ACCOUNT_HOLDER"],
+    "forbidP12KeyCustody": true,
+    "forbidApnsP8Custody": true,
+    "forbidPersonalPlayAccounts": true,
+    "requireVerifiedOrganizationPlayConsoleOrEmmIframe": true,
+    "requirePlayAppSigningKeySha256Pin": true,
+    "testFlightBetaOnlyMaxDays": 90
+  },
+  "binaryInvariants": {
+    "minIosDeploymentTarget": "17.4",
+    "minAndroidSdk": 31,
+    "requireWebCredentials": true,
+    "requireDemoModeForAbmReview": true,
+    "forbidExpoUpdates": true,
+    "requireMdmConfigPlugin": true
+  }
+}
