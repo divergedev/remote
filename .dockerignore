@@ -1,0 +1,8 @@
+.git
+node_modules
+**/node_modules
+dist
+apps/remote/dist-web
+apps/remote/.expo
+sdk/python/.venv
+*.log

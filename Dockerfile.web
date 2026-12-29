@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1
+
+FROM --platform=$BUILDPLATFORM node:24-slim AS web-builder
+WORKDIR /src
+
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages/core/package.json packages/core/
+COPY packages/mdm-config/package.json packages/mdm-config/
+COPY packages/module-cli/package.json packages/module-cli/
+COPY packages/plugin-candela/package.json packages/plugin-candela/
+COPY packages/plugin-converge/package.json packages/plugin-converge/
+COPY packages/plugin-diverge/package.json packages/plugin-diverge/
+COPY packages/plugin-modules/package.json packages/plugin-modules/
+COPY packages/shell/package.json packages/shell/
+COPY apps/remote/package.json apps/remote/
+RUN npm ci --legacy-peer-deps
+
+COPY packages/ packages/
+COPY apps/remote/ apps/remote/
+COPY scripts/ scripts/
+RUN npm run build:web
+
+FROM --platform=$BUILDPLATFORM golang:1.24 AS go-builder
+WORKDIR /src
+
+ARG TARGETOS
+ARG TARGETARCH
+COPY cmd/remote-web/ ./
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/remote-web .
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=go-builder /out/remote-web /usr/local/bin/remote-web
+COPY --from=web-builder /src/apps/remote/dist-web /srv/ui/dist
+
+USER 65532:65532
+EXPOSE 8080
+
+ENTRYPOINT ["/usr/local/bin/remote-web"]
