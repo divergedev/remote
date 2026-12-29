@@ -73,6 +73,8 @@ jobs:
           go-version: '1.24'
       - name: Test Go SDK with race detector
         run: cd sdk/go && go test -race -v ./... && go vet ./...
+      - name: Test remote-web server with race detector
+        run: cd cmd/remote-web && go test -race -v ./... && go vet ./...
       - name: Verify OpenAPI Go codegen round-trip (oapi-codegen)
         run: |
           mkdir -p /tmp/oapi-go-check
