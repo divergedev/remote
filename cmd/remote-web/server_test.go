@@ -5,6 +5,8 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -12,7 +14,7 @@ import (
 
 func testDistFS() fstest.MapFS {
 	return fstest.MapFS{
-		"index.html":                              {Data: []byte("<!doctype html><html><body>remote</body></html>")},
+		"index.html": {Data: []byte(`<!doctype html><html><head><link rel="stylesheet" href="/ui/reset.css" /><link rel="stylesheet" href="/ui/rnw-empty.css" /><script src="/ui/_expo/static/js/web/entry-abc123.js" defer></script></head><body>remote</body></html>`)},
 		"reset.css":                               {Data: []byte("html,body,#root{height:100%}")},
 		"rnw-empty.css":                           {Data: []byte{}},
 		"manifest.webmanifest":                    {Data: []byte(`{"name":"Remote"}`)},
@@ -160,8 +162,12 @@ func TestPrefixedHandler_UIAndSPARoutes(t *testing.T) {
 		"/ui/pair",
 		"/ui/runs/wf-456",
 		"/ui/incidents/inc-1",
+		"/ui/runs/run.2026.1",
+		"/ui/p/ext",
+		"/ui/p/ext/",
 		"/ui/p/ext/spend/overview",
 		"/ui/p/diverge/hub",
+		"/ui/p/diverge/envs/default/app.v1",
 	}
 	for _, route := range spaRoutes {
 		rec := httptest.NewRecorder()
@@ -228,17 +234,20 @@ func TestPrefixedHandler_UIAndSPARoutes(t *testing.T) {
 		"/ui/icons/../index.html",
 		`/ui/assets\..\index.html`,
 		"/ui/assets/",
+		"/ui/assets//app-def456.css",
+		"/ui/icons//icon-192.png",
 		"/ui/missions/a/b",
-		"/ui/missions/foo.js",
+		"/ui/missions/.",
+		"/ui/missions/..",
 		"/ui/runs/",
+		"/ui/runs/..",
 		"/ui/incidents/",
 		"/ui/incidents/a/b",
-		"/ui/incidents/bad.js",
+		"/ui/incidents/.",
 		"/ui/p",
 		"/ui/p/",
-		"/ui/p/ext",
-		"/ui/p/ext/",
-		"/ui/p/ext/bad.js",
+		"/ui/p/diverge/./envs",
+		"/ui/p/ext/..",
 		"/ui/p//hub",
 		"/ui/does-not-exist",
 	}
@@ -250,6 +259,69 @@ func TestPrefixedHandler_UIAndSPARoutes(t *testing.T) {
 		}
 		if rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("GET %q 404 missing nosniff/no-store headers: %v", p, rec.Header())
+		}
+	}
+	// Every root-relative href/src in served index.html must return 200.
+	indexRec := httptest.NewRecorder()
+	h.ServeHTTP(indexRec, httptest.NewRequest(http.MethodGet, "/ui/", nil))
+	matches := htmlAssetRefRe.FindAllSubmatch(indexRec.Body.Bytes(), -1)
+	if len(matches) == 0 {
+		t.Fatal("expected asset refs in served index.html")
+	}
+	for _, m := range matches {
+		assetURL := string(m[1])
+		assetRec := httptest.NewRecorder()
+		h.ServeHTTP(assetRec, httptest.NewRequest(http.MethodGet, assetURL, nil))
+		if assetRec.Code != http.StatusOK {
+			t.Fatalf("GET %q (referenced by index.html) = %d, want 200", assetURL, assetRec.Code)
+		}
+	}
+}
+
+func TestValidateDistFS_PrefixAndPermissions(t *testing.T) {
+	// Default /ui index.html fails closed under mismatched prefixes.
+	if err := validateDistFS(testDistFS(), "/ui"); err != nil {
+		t.Fatalf("validateDistFS(/ui) unexpected error: %v", err)
+	}
+	for _, badPrefix := range []string{"/custom", ""} {
+		if err := validateDistFS(testDistFS(), badPrefix); err == nil {
+			t.Fatalf("validateDistFS(%q) succeeded for /ui bundle, want error", badPrefix)
+		}
+		h := NewHandler(testDistFS(), badPrefix)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET /readyz (prefix=%q mismatch) = %d, want 503", badPrefix, rec.Code)
+		}
+	}
+
+	// Root-relative index.html passes under empty prefix.
+	rootFS := testDistFS()
+	rootFS["index.html"] = &fstest.MapFile{Data: []byte(`<!doctype html><html><head><link rel="stylesheet" href="/reset.css" /><script src="/_expo/static/js/web/entry-abc123.js" defer></script></head><body>root</body></html>`)}
+	if err := validateDistFS(rootFS, ""); err != nil {
+		t.Fatalf("validateDistFS(rootFS, \"\") unexpected error: %v", err)
+	}
+
+	// Unreadable index.html fails validation and /readyz (skip if running as root).
+	if os.Geteuid() != 0 {
+		dir := t.TempDir()
+		indexPath := filepath.Join(dir, "index.html")
+		if err := os.WriteFile(indexPath, []byte("<!doctype html><html></html>"), 0o600); err != nil {
+			t.Fatalf("write index.html: %v", err)
+		}
+		if err := os.Chmod(indexPath, 0o000); err != nil {
+			t.Fatalf("chmod index.html: %v", err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(indexPath, 0o600) })
+
+		unreadableFS := os.DirFS(dir)
+		if err := validateDistFS(unreadableFS, "/ui"); err == nil {
+			t.Fatal("validateDistFS succeeded for unreadable index.html, want error")
+		}
+		rec := httptest.NewRecorder()
+		NewHandler(unreadableFS, "/ui").ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET /readyz (unreadable index.html) = %d, want 503", rec.Code)
 		}
 	}
 }
@@ -313,6 +385,9 @@ func TestNormalizePrefix(t *testing.T) {
 		{"/app/ui/", "/app/ui", true},
 		{"/ui/../bad", "", false},
 		{"/ui//bad", "", false},
+		{"/./ui", "", false},
+		{"/ui/.", "", false},
+		{"/%75i", "", false},
 		{"/ui\\bad", "", false},
 		{"/ui?a=b", "", false},
 		{"/ui#frag", "", false},

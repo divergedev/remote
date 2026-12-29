@@ -31,7 +31,7 @@ func main() {
 
 	addr := flag.String("addr", envOrDefault("REMOTE_WEB_ADDR", defaultAddr), "HTTP listen address")
 	distDir := flag.String("dist-dir", envOrDefault("REMOTE_WEB_DIST_DIR", defaultDistDir), "path to built web dist directory")
-	rawPrefix := flag.String("prefix", envOrDefault("REMOTE_WEB_PREFIX", defaultPrefix), "URL path prefix (empty or '/' for root)")
+	rawPrefix := flag.String("prefix", envOrDefault("REMOTE_WEB_PREFIX", defaultPrefix), "URL path prefix matching built index.html asset paths; empty or '/' for root")
 	validateOnly := flag.Bool("validate-only", false, "validate configuration and dist bundle, then exit")
 	flag.Parse()
 
@@ -43,16 +43,16 @@ func main() {
 
 	distFS := os.DirFS(*distDir)
 	if *validateOnly {
-		if err := validateDistFS(distFS); err != nil {
-			logger.Error("dist validation failed", "dist_dir", *distDir, "error", err)
+		if err := validateDistFS(distFS, prefix); err != nil {
+			logger.Error("dist validation failed", "dist_dir", *distDir, "prefix", prefix, "error", err)
 			os.Exit(1)
 		}
 		logger.Info("configuration valid", "dist_dir", *distDir, "prefix", prefix)
 		return
 	}
 
-	if err := validateDistFS(distFS); err != nil {
-		logger.Warn("dist bundle not ready at startup; /readyz will report 503 until available", "dist_dir", *distDir, "error", err)
+	if err := validateDistFS(distFS, prefix); err != nil {
+		logger.Warn("dist bundle not ready at startup; /readyz will report 503 until available", "dist_dir", *distDir, "prefix", prefix, "error", err)
 	}
 
 	srv := &http.Server{

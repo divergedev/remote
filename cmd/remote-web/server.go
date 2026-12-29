@@ -3,13 +3,19 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"io/fs"
 	"mime"
 	"net/http"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
+
+const maxIndexHTMLBytes = 1 << 20
+
+var htmlAssetRefRe = regexp.MustCompile(`(?i)\b(?:href|src)="(/[^"]*)"`)
 
 const uiCSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'"
 
@@ -35,24 +41,51 @@ func NormalizePrefix(raw string) (string, error) {
 	if trimmed == "" {
 		return "", nil
 	}
-	if strings.ContainsAny(trimmed, "\\?# \t\r\n\x00") ||
+	if strings.ContainsAny(trimmed, "\\?# \t\r\n\x00%") ||
 		strings.Contains(trimmed, "..") ||
-		strings.Contains(trimmed, "//") {
+		strings.Contains(trimmed, "//") ||
+		strings.Contains(trimmed, "/./") ||
+		strings.HasSuffix(trimmed, "/.") {
 		return "", fmt.Errorf("invalid prefix %q", raw)
 	}
 	return trimmed, nil
 }
 
-func validateDistFS(distFS fs.FS) error {
+func validateDistFS(distFS fs.FS, prefix string) error {
 	if distFS == nil {
 		return fmt.Errorf("dist filesystem is nil")
 	}
-	info, err := fs.Stat(distFS, "index.html")
+	f, err := distFS.Open("index.html")
 	if err != nil {
 		return fmt.Errorf("index.html not accessible: %w", err)
 	}
+	defer func() { _ = f.Close() }()
+
+	info, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("index.html stat failed: %w", err)
+	}
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("index.html is not a regular file")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxIndexHTMLBytes))
+	if err != nil {
+		return fmt.Errorf("index.html read failed: %w", err)
+	}
+	for _, match := range htmlAssetRefRe.FindAllSubmatch(data, -1) {
+		ref := string(match[1])
+		var subPath string
+		if prefix != "" {
+			if !strings.HasPrefix(ref, prefix+"/") {
+				return fmt.Errorf("index.html asset %q does not match prefix %q", ref, prefix)
+			}
+			subPath = strings.TrimPrefix(ref, prefix)
+		} else {
+			subPath = ref
+		}
+		if _, _, ok := resolveUIRequest(subPath); !ok {
+			return fmt.Errorf("index.html asset %q is not servable under prefix %q", ref, prefix)
+		}
 	}
 	return nil
 }
@@ -85,11 +118,18 @@ func contentTypeForUIPath(cleanPath string) string {
 	}
 }
 
+func isValidDynamicSegment(seg string) bool {
+	if seg == "" || seg == "." || seg == ".." {
+		return false
+	}
+	return !strings.ContainsAny(seg, "/ \t\r\n\\\x00")
+}
+
 func isAllowedSPARoute(rawPath string) bool {
 	if !strings.HasPrefix(rawPath, "/") {
 		return false
 	}
-	if strings.ContainsAny(rawPath, ".\\") || strings.Contains(rawPath, "//") {
+	if strings.ContainsAny(rawPath, "\\\x00") || strings.Contains(rawPath, "//") {
 		return false
 	}
 	trimmed := strings.TrimSuffix(rawPath, "/")
@@ -100,7 +140,7 @@ func isAllowedSPARoute(rawPath string) bool {
 	for _, prefix := range []string{"/missions/", "/runs/", "/incidents/"} {
 		if strings.HasPrefix(trimmed, prefix) {
 			id := strings.TrimPrefix(trimmed, prefix)
-			if id != "" && !strings.ContainsAny(id, "/ \t\r\n") {
+			if isValidDynamicSegment(id) {
 				return true
 			}
 		}
@@ -108,9 +148,9 @@ func isAllowedSPARoute(rawPath string) bool {
 	if strings.HasPrefix(trimmed, "/p/") {
 		rest := strings.TrimPrefix(trimmed, "/p/")
 		parts := strings.Split(rest, "/")
-		if len(parts) >= 2 {
+		if len(parts) >= 1 {
 			for _, part := range parts {
-				if part == "" || strings.ContainsAny(part, " \t\r\n") {
+				if !isValidDynamicSegment(part) {
 					return false
 				}
 			}
@@ -131,7 +171,10 @@ func resolveUIRequest(rawPath string) (relPath, cacheControl string, ok bool) {
 		return strings.TrimPrefix(rawPath, "/"), "public, max-age=300, must-revalidate", true
 	}
 	if strings.HasPrefix(rawPath, "/assets/") || strings.HasPrefix(rawPath, "/_expo/static/") {
-		cleaned := strings.TrimPrefix(path.Clean(rawPath), "/")
+		if path.Clean(rawPath) != rawPath {
+			return "", "", false
+		}
+		cleaned := strings.TrimPrefix(rawPath, "/")
 		if (!strings.HasPrefix(cleaned, "assets/") && !strings.HasPrefix(cleaned, "_expo/static/")) ||
 			strings.Contains(cleaned, "..") ||
 			strings.HasSuffix(strings.ToLower(cleaned), ".map") {
@@ -140,7 +183,10 @@ func resolveUIRequest(rawPath string) (relPath, cacheControl string, ok bool) {
 		return cleaned, "public, max-age=31536000, immutable", true
 	}
 	if strings.HasPrefix(rawPath, "/icons/") {
-		cleaned := strings.TrimPrefix(path.Clean(rawPath), "/")
+		if path.Clean(rawPath) != rawPath {
+			return "", "", false
+		}
+		cleaned := strings.TrimPrefix(rawPath, "/")
 		if !strings.HasPrefix(cleaned, "icons/") ||
 			strings.Contains(cleaned, "..") ||
 			strings.HasSuffix(strings.ToLower(cleaned), ".map") {
@@ -206,7 +252,7 @@ func NewHandler(distFS fs.FS, prefix string) http.Handler {
 				writeMethodNotAllowed(w, r)
 				return
 			}
-			if err := validateDistFS(distFS); err != nil {
+			if err := validateDistFS(distFS, prefix); err != nil {
 				writeJSONResponse(w, r, http.StatusServiceUnavailable, notReadyBody)
 				return
 			}
