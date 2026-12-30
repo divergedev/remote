@@ -635,4 +635,62 @@ describe('Sub-30s Mobile Inbox Triage', () => {
     expect(screen.getByText('adopt-org-api-mr-99')).toBeTruthy();
     expect(screen.queryByLabelText('Open MR for adopt-org-api-mr-99')).toBeNull();
   });
+
+  it('disables Load more during refresh and Refresh during pagination', async () => {
+    const mockFetchNextPage = jest.fn().mockResolvedValue({});
+    const mockRefetch = jest.fn().mockResolvedValue({});
+
+    (useActionInbox as jest.Mock).mockReturnValue({
+      items: sampleItems,
+      totalCount: 60,
+      summary: {
+        totalCount: 60,
+        escalatedCount: 1,
+        approvalsCount: 0,
+        pausedCount: 1,
+        externalCount: 58,
+        oldestSince: makeTs(Date.UTC(2026, 11, 25, 10, 0, 0)),
+      },
+      hasNextPage: true,
+      isFetchingNextPage: false,
+      isFetchNextPageError: false,
+      fetchNextPage: mockFetchNextPage,
+      isLoading: false,
+      isRefetching: true,
+      isError: false,
+      error: null,
+      refetch: mockRefetch,
+    });
+
+    const view = await renderWithPlugins(<InboxScreen />);
+    await fireEvent.press(screen.getByLabelText('Load more inbox items'));
+    expect(mockFetchNextPage).not.toHaveBeenCalled();
+
+    (useActionInbox as jest.Mock).mockReturnValue({
+      items: sampleItems,
+      totalCount: 60,
+      summary: {
+        totalCount: 60,
+        escalatedCount: 1,
+        approvalsCount: 0,
+        pausedCount: 1,
+        externalCount: 58,
+        oldestSince: makeTs(Date.UTC(2026, 11, 25, 10, 0, 0)),
+      },
+      hasNextPage: true,
+      isFetchingNextPage: true,
+      isFetchNextPageError: false,
+      fetchNextPage: mockFetchNextPage,
+      isLoading: false,
+      isRefetching: false,
+      isError: false,
+      error: null,
+      refetch: mockRefetch,
+    });
+
+    view.unmount();
+    await renderWithPlugins(<InboxScreen />);
+    await fireEvent.press(screen.getByLabelText('Refresh Inbox'));
+    expect(mockRefetch).not.toHaveBeenCalled();
+  });
 });

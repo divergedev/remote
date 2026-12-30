@@ -286,7 +286,7 @@ export default function InboxScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Refresh Inbox"
-          disabled={isLoading || isRefetching}
+          disabled={isLoading || isRefetching || isFetchingNextPage}
           onPress={() => void refetch()}
           style={[styles.secondaryBtn, { borderColor: theme.border, backgroundColor: theme.surface }]}
         >
@@ -650,7 +650,7 @@ export default function InboxScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Load more inbox items"
-            disabled={isFetchingNextPage}
+            disabled={isFetchingNextPage || isRefetching}
             onPress={() => void fetchNextPage()}
             style={[
               styles.secondaryBtn,
