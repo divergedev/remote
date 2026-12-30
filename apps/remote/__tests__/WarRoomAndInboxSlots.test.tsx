@@ -173,7 +173,7 @@ beforeEach(() => {
   });
 
   (useActionInbox as jest.Mock).mockReturnValue({
-    data: [
+    items: [
       {
         run: { workflowId: 'wf-inbox-1', repoPath: 'org/api', state: 'WAITING_APPROVAL', waitingOn: 'reviewer' },
         waitingOn: 'reviewer',
@@ -181,6 +181,18 @@ beforeEach(() => {
         since: makeTs(1735000000000),
       },
     ],
+    totalCount: 1,
+    summary: {
+      totalCount: 1,
+      escalatedCount: 0,
+      approvalsCount: 1,
+      pausedCount: 0,
+      externalCount: 0,
+      oldestSince: makeTs(1735000000000),
+    },
+    hasNextPage: false,
+    isFetchingNextPage: false,
+    fetchNextPage: jest.fn(),
     isLoading: false,
     isRefetching: false,
     isError: false,

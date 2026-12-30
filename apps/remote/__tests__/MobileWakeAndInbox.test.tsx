@@ -364,7 +364,12 @@ describe('Sub-30s Mobile Inbox Triage', () => {
 
   it('renders summary strip, filters items, triggers Pause/Resume, and blocks sensitive Quick Steer', async () => {
     (useActionInbox as jest.Mock).mockReturnValue({
-      data: sampleItems,
+      items: sampleItems,
+      totalCount: sampleItems.length,
+      summary: null,
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      fetchNextPage: jest.fn(),
       isLoading: false,
       isRefetching: false,
       refetch: jest.fn(),
@@ -440,6 +445,90 @@ describe('Sub-30s Mobile Inbox Triage', () => {
         reason: 'Resumed from mobile inbox',
         expectedHeadSha: 'def456',
       });
+    });
+  });
+
+  it('shows server-side summary totals, full UTC oldest timestamp, pagination, and External MR controls', async () => {
+    const mockFetchNextPage = jest.fn().mockResolvedValue({});
+    const extItems = [
+      {
+        run: {
+          workflowId: 'adopt-org-api-mr-42',
+          repoPath: 'org/api',
+          kind: 'adopt_external_change',
+          origin: 'external',
+          state: 'ESCALATED',
+          changeUrl: 'https://example.com/org/api/-/merge_requests/42',
+          updatedAt: makeTs(Date.UTC(2026, 11, 29, 5, 6, 16)),
+        },
+        requiredAction: 'review_mr',
+        waitingOn: '',
+        reasonCode: 'ci_failed',
+        since: makeTs(Date.UTC(2026, 11, 29, 5, 6, 16)),
+      },
+      {
+        run: {
+          workflowId: 'adopt-org-web-mr-7',
+          repoPath: 'org/web',
+          kind: 'adopt_external_change',
+          origin: 'external',
+          state: 'ESCALATED',
+          changeUrl: 'javascript:alert(1)',
+          updatedAt: makeTs(Date.UTC(2026, 11, 29, 4, 0, 0)),
+        },
+        requiredAction: 'review_mr',
+        waitingOn: '',
+        reasonCode: 'review_timeout',
+        since: makeTs(Date.UTC(2026, 11, 29, 4, 0, 0)),
+      },
+    ];
+
+    (useActionInbox as jest.Mock).mockReturnValue({
+      items: extItems,
+      totalCount: 125,
+      summary: {
+        totalCount: 125,
+        escalatedCount: 2,
+        approvalsCount: 1,
+        pausedCount: 1,
+        externalCount: 121,
+        oldestSince: makeTs(Date.UTC(2026, 11, 28, 3, 1, 0)),
+      },
+      hasNextPage: true,
+      isFetchingNextPage: false,
+      fetchNextPage: mockFetchNextPage,
+      isLoading: false,
+      isRefetching: false,
+      refetch: jest.fn(),
+    });
+
+    await renderWithPlugins(<InboxScreen />);
+
+    expect(screen.getByText('125 awaiting')).toBeTruthy();
+    expect(screen.getByText('2 escalated')).toBeTruthy();
+    expect(screen.getByText('1 approvals')).toBeTruthy();
+    expect(screen.getByText('1 paused')).toBeTruthy();
+    expect(screen.getByText('121 external MRs')).toBeTruthy();
+    expect(screen.getByText('Showing 2 of 125')).toBeTruthy();
+    expect(screen.getByText('Oldest: 2026-12-28 03:01 UTC')).toBeTruthy();
+
+    expect(screen.getAllByText('EXTERNAL MR')).toHaveLength(2);
+    expect(screen.getByText('Reason: ci_failed')).toBeTruthy();
+    expect(screen.getByLabelText('Open MR for adopt-org-api-mr-42')).toBeTruthy();
+    expect(screen.queryByLabelText('Open MR for adopt-org-web-mr-7')).toBeNull();
+
+    // Exited external ESCALATED runs must not show Pause / Quick Steer
+    expect(screen.queryByLabelText('Pause adopt-org-api-mr-42')).toBeNull();
+    expect(screen.queryByLabelText('Quick steer adopt-org-api-mr-42')).toBeNull();
+
+    // Load more triggers pagination
+    await fireEvent.press(screen.getByLabelText('Load more inbox items'));
+    expect(mockFetchNextPage).toHaveBeenCalledTimes(1);
+
+    // Switching to External MRs requests server-side filter
+    await fireEvent.press(screen.getByLabelText('Filter inbox by External MRs'));
+    await waitFor(() => {
+      expect(useActionInbox).toHaveBeenLastCalledWith({ limit: 50, filter: 'external' });
     });
   });
 });

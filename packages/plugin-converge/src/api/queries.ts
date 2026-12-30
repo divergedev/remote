@@ -3,7 +3,7 @@ import { AppState, Platform } from 'react-native';
 import { create } from '@bufbuild/protobuf';
 import { createClient, type Client } from '@connectrpc/connect';
 import type { Timestamp } from '@bufbuild/protobuf/wkt';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   assertNoSensitiveData,
   createConvergeTransport,
@@ -139,18 +139,64 @@ export function useCallerIdentity() {
   });
 }
 
-export function useActionInbox(limit = 50) {
+export type ActionInboxFilter = 'all' | 'escalated' | 'approvals' | 'paused' | 'external';
+
+export interface ActionInboxQueryOptions {
+  limit?: number;
+  filter?: ActionInboxFilter;
+}
+
+export function useActionInbox(limitOrOptions: number | ActionInboxQueryOptions = 50) {
   const client = useConvergeClient();
   const prefix = useCellQueryKeyPrefix();
+  const limit = typeof limitOrOptions === 'number' ? limitOrOptions : limitOrOptions.limit ?? 50;
+  const filter: ActionInboxFilter =
+    typeof limitOrOptions === 'number' ? 'all' : limitOrOptions.filter ?? 'all';
 
-  return useQuery({
-    queryKey: ['inbox', ...prefix, limit],
+  const query = useInfiniteQuery({
+    queryKey: ['inbox', ...prefix, filter, limit],
     enabled: Boolean(client),
-    queryFn: async () => {
-      const res = await client!.listActionInbox({ limit });
-      return res.items;
+    initialPageParam: '',
+    queryFn: async ({ pageParam }) => {
+      return client!.listActionInbox({
+        limit,
+        pageToken: pageParam,
+        filter: filter === 'all' ? '' : filter,
+      });
     },
+    getNextPageParam: (lastPage) => (lastPage.nextPageToken ? lastPage.nextPageToken : undefined),
   });
+
+  const pages = query.data?.pages ?? [];
+  const items = useMemo(() => {
+    const seen = new Set<string>();
+    const out: (typeof pages)[number]['items'] = [];
+    for (const page of pages) {
+      for (const item of page.items) {
+        const wfId = item.run?.workflowId;
+        if (wfId) {
+          if (seen.has(wfId)) {
+            continue;
+          }
+          seen.add(wfId);
+        }
+        out.push(item);
+      }
+    }
+    return out;
+  }, [pages]);
+
+  const firstPage = pages[0];
+  const lastPage = pages.length > 0 ? pages[pages.length - 1] : undefined;
+  const totalCount = lastPage?.totalCount ?? firstPage?.totalCount ?? items.length;
+  const summary = lastPage?.summary ?? firstPage?.summary ?? null;
+
+  return {
+    ...query,
+    items,
+    totalCount,
+    summary,
+  };
 }
 
 export function useMissions(pageSize = 50) {
