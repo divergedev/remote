@@ -25,7 +25,8 @@ export const candelaPlugin: RemotePlugin = {
       href: '/p/candela/overview',
       match: '/p/candela',
       order: 70,
-      isVisible: ({ pairedCells }) =>
+      isVisible: ({ pairedCells, isGuidedMode }) =>
+        !isGuidedMode &&
         pairedCells.some((c) => (c.plane ?? '').trim().toLowerCase() === 'candela'),
     },
   ],

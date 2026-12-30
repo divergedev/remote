@@ -5,8 +5,10 @@ import {
   VisualComparator,
   clampPercent,
   formatAnchorRef,
+  hitTestDomMap,
   isRasterArtifact,
   mapTapToContainedImagePercent,
+  parseDomMapArtifact,
 } from '@divergedev/remote-plugin-converge/components/VisualComparator';
 import { RunArtifactSchema } from '@divergedev/remote-plugin-converge/gen/converge/v1/studio_pb';
 
@@ -98,6 +100,98 @@ describe('VisualComparator', () => {
       body: 'Tighten button padding',
       alsoSteer: true,
       expectedHeadSha: 'abc123',
+    });
+  });
+
+  it('parses DOM-map sidecar JSON and hit-tests smallest enclosing element', () => {
+    const encoder = new TextEncoder();
+    const valid = create(RunArtifactSchema, {
+      artifactId: 'preview-shot.dom-map.json',
+      contentType: 'application/json',
+      data: encoder.encode(
+        JSON.stringify({
+          elements: [
+            { selector: 'main.page', role: 'main', label: 'Page', x: 0, y: 0, width: 100, height: 100 },
+            { selector: 'button.save', role: 'button', label: 'Save', x: 20, y: 70, width: 20, height: 10 },
+          ],
+        }),
+      ),
+    });
+    const elements = parseDomMapArtifact(valid);
+    expect(elements).toHaveLength(2);
+    expect(hitTestDomMap(elements, 25, 75)?.selector).toBe('button.save');
+    expect(hitTestDomMap(elements, 5, 5)?.selector).toBe('main.page');
+    expect(hitTestDomMap(elements, 150, 150)).toBeNull();
+
+    const invalid = create(RunArtifactSchema, {
+      contentType: 'application/json',
+      data: encoder.encode('{not-json'),
+    });
+    expect(parseDomMapArtifact(invalid)).toEqual([]);
+
+    const wrongType = create(RunArtifactSchema, {
+      contentType: 'image/png',
+      data: TINY_PNG,
+    });
+    expect(parseDomMapArtifact(wrongType)).toEqual([]);
+  });
+
+  it('supports zoom toggles, numbered annotation threads, and DOM-map enrichment', async () => {
+    const onAnnotate = jest.fn().mockResolvedValue(undefined);
+    const encoder = new TextEncoder();
+    const preview = create(RunArtifactSchema, {
+      artifactId: 'preview-shot',
+      name: 'preview.png',
+      contentType: 'image/png',
+      data: TINY_PNG,
+    });
+    const domMap = create(RunArtifactSchema, {
+      artifactId: 'preview-shot.dom-map.json',
+      contentType: 'application/json',
+      data: encoder.encode(
+        JSON.stringify([
+          { selector: 'button#primary', role: 'button', label: 'Save Changes', x: 20, y: 70, width: 20, height: 15 },
+        ]),
+      ),
+    });
+
+    const { getByText, getByLabelText } = await render(
+      <VisualComparator
+        workflowId="wf-visual"
+        missionId="mis-2"
+        expectedHeadSha="def456"
+        previewArtifact={preview}
+        domMapArtifact={domMap}
+        existingAnnotations={[
+          { id: 'ann-1', number: 1, x: 25, y: 75, body: 'Increase contrast', author: 'PM', elementLabel: 'Save Changes' },
+        ]}
+        canSteerTask={false}
+        loading={false}
+        onAnnotateScreenshot={onAnnotate}
+      />,
+    );
+
+    expect(getByText('Pinned Threads (1)')).toBeTruthy();
+    expect(getByText('Increase contrast')).toBeTruthy();
+
+    await fireEvent.press(getByLabelText('Zoom preview to 1.5x'));
+    await fireEvent.press(getByLabelText('Zoom preview to 2x'));
+    await fireEvent.press(getByText('Increase contrast'));
+
+    expect(getByText(/Target: button "Save Changes"/)).toBeTruthy();
+
+    await fireEvent.changeText(getByLabelText('Screenshot Annotation / Fix Note'), 'Make label clearer');
+    await fireEvent.press(getByText('Annotate Screenshot'));
+
+    expect(onAnnotate).toHaveBeenCalledWith({
+      missionId: 'mis-2',
+      workflowId: 'wf-visual',
+      anchorRef: 'preview-shot@x=25,y=75',
+      body: 'Make label clearer',
+      alsoSteer: false,
+      expectedHeadSha: 'def456',
+      elementSelector: 'button#primary',
+      elementLabel: 'Save Changes',
     });
   });
 });

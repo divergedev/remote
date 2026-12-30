@@ -10,7 +10,11 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { PluginSlots, ZERO_PHI_TEXT_INPUT_PROPS } from '@divergedev/remote-core';
+import {
+  PluginSlots,
+  ZERO_PHI_TEXT_INPUT_PROPS,
+  isGuidedWorkspace,
+} from '@divergedev/remote-core';
 import {
   formatTimestamp,
   useAnswerClarification,
@@ -133,6 +137,7 @@ export default function MissionWorkspaceScreen() {
   }
 
   const capabilities = identity?.capabilities;
+  const isGuided = isGuidedWorkspace(capabilities);
   const canApprovePlan = Boolean(capabilities?.canApprovePlan);
   const canSteer = Boolean(capabilities?.canSteerTask);
   const canControlRollout = Boolean(capabilities?.canFleetRollout);
@@ -178,21 +183,25 @@ export default function MissionWorkspaceScreen() {
               {connected ? 'Live' : 'Idle'}
             </Text>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            disabled={!canProposeRule}
-            onPress={() => setRuleOpen(true)}
-            style={[
-              styles.secondaryBtn,
-              { borderColor: theme.border, opacity: canProposeRule ? 1 : 0.5 },
-            ]}
-          >
-            <Text style={{ color: canProposeRule ? theme.text : theme.textMuted, fontWeight: '600', fontSize: 12 }}>
-              Save as Factory Rule
-            </Text>
-          </Pressable>
+          {!isGuided || canProposeRule ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={!canProposeRule}
+              onPress={() => setRuleOpen(true)}
+              style={[
+                styles.secondaryBtn,
+                { borderColor: theme.border, opacity: canProposeRule ? 1 : 0.5 },
+              ]}
+            >
+              <Text style={{ color: canProposeRule ? theme.text : theme.textMuted, fontWeight: '600', fontSize: 12 }}>
+                Save as Factory Rule
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
-        {!canProposeRule && ruleHint ? <Text style={[styles.meta, { color: theme.textMuted }]}>{ruleHint}</Text> : null}
+        {!isGuided && !canProposeRule && ruleHint ? (
+          <Text style={[styles.meta, { color: theme.textMuted }]}>{ruleHint}</Text>
+        ) : null}
         {ruleResult ? (
           <View style={[styles.statusCard, { borderColor: theme.ok, backgroundColor: theme.okBg }]}>
             <Text style={{ color: theme.okText, fontSize: 13 }}>
@@ -855,63 +864,69 @@ export default function MissionWorkspaceScreen() {
             {!canSteer && steerHint ? <Text style={[styles.meta, { color: theme.textMuted }]}>{steerHint}</Text> : null}
           </View>
 
-          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>Rollout Wave Controls</Text>
-            <TextInput
-              {...ZERO_PHI_TEXT_INPUT_PROPS}
-              value={rolloutReason}
-              onChangeText={setRolloutReason}
-              accessibilityLabel="Rollout control reason"
-              style={[styles.input, { borderColor: theme.border, color: theme.text }]}
-            />
-            <View style={styles.chipRow}>
-              {(['pause', 'resume', 'abort'] as const).map((action) => (
-                <Pressable
-                  key={action}
-                  accessibilityRole="button"
-                  disabled={!canControlRollout || controlRollout.isPending}
-                  onPress={async () => {
-                    await controlRollout.mutateAsync({
+          {!isGuided || canControlRollout || canMerge ? (
+            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>Rollout Wave Controls</Text>
+              <TextInput
+                {...ZERO_PHI_TEXT_INPUT_PROPS}
+                value={rolloutReason}
+                onChangeText={setRolloutReason}
+                accessibilityLabel="Rollout control reason"
+                style={[styles.input, { borderColor: theme.border, color: theme.text }]}
+              />
+              {!isGuided || canControlRollout ? (
+                <View style={styles.chipRow}>
+                  {(['pause', 'resume', 'abort'] as const).map((action) => (
+                    <Pressable
+                      key={action}
+                      accessibilityRole="button"
+                      disabled={!canControlRollout || controlRollout.isPending}
+                      onPress={async () => {
+                        await controlRollout.mutateAsync({
+                          missionId,
+                          workflowId: defaultWfId,
+                          action,
+                          reason: rolloutReason.trim() || 'Operator intervention',
+                        });
+                        setStatusNote(`Sent rollout action: ${action}.`);
+                      }}
+                      style={[
+                        action === 'abort' ? styles.dangerBtn : styles.secondaryBtn,
+                        {
+                          borderColor: action === 'abort' ? theme.danger : theme.border,
+                          opacity: canControlRollout ? 1 : 0.5,
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: action === 'abort' ? theme.danger : theme.text, fontWeight: '600', fontSize: 13 }}>
+                        {action === 'abort' ? 'Abort Mission' : `${action.charAt(0).toUpperCase() + action.slice(1)} Wave`}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+
+              {!isGuided || canMerge ? (
+                <SlideToConfirm
+                  label="Approve & Merge Active Run"
+                  confirmLabel="Merge"
+                  disabled={!canMerge || !defaultWfId || !defaultHeadSha}
+                  danger={false}
+                  busy={approveAndMerge.isPending}
+                  onConfirm={async (comment) => {
+                    await approveAndMerge.mutateAsync({
                       missionId,
                       workflowId: defaultWfId,
-                      action,
-                      reason: rolloutReason.trim() || 'Operator intervention',
+                      repoPath: defaultRepo,
+                      expectedHeadSha: defaultHeadSha,
+                      comment,
                     });
-                    setStatusNote(`Sent rollout action: ${action}.`);
+                    setStatusNote('Approve & merge submitted.');
                   }}
-                  style={[
-                    action === 'abort' ? styles.dangerBtn : styles.secondaryBtn,
-                    {
-                      borderColor: action === 'abort' ? theme.danger : theme.border,
-                      opacity: canControlRollout ? 1 : 0.5,
-                    },
-                  ]}
-                >
-                  <Text style={{ color: action === 'abort' ? theme.danger : theme.text, fontWeight: '600', fontSize: 13 }}>
-                    {action === 'abort' ? 'Abort Mission' : `${action.charAt(0).toUpperCase() + action.slice(1)} Wave`}
-                  </Text>
-                </Pressable>
-              ))}
+                />
+              ) : null}
             </View>
-
-            <SlideToConfirm
-              label="Approve & Merge Active Run"
-              confirmLabel="Merge"
-              disabled={!canMerge || !defaultWfId || !defaultHeadSha}
-              danger={false}
-              busy={approveAndMerge.isPending}
-              onConfirm={async (comment) => {
-                await approveAndMerge.mutateAsync({
-                  missionId,
-                  workflowId: defaultWfId,
-                  repoPath: defaultRepo,
-                  expectedHeadSha: defaultHeadSha,
-                  comment,
-                });
-                setStatusNote('Approve & merge submitted.');
-              }}
-            />
-          </View>
+          ) : null}
         </View>
       ) : null}
 

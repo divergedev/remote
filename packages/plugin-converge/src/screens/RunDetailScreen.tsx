@@ -71,6 +71,7 @@ export default function RunWorkbenchScreen() {
   const [artifactIdInput, setArtifactIdInput] = useState('preview-shot');
   const [designIdInput, setDesignIdInput] = useState('');
   const [previewArtifact, setPreviewArtifact] = useState<RunArtifact | undefined>(undefined);
+  const [domMapArtifact, setDomMapArtifact] = useState<RunArtifact | undefined>(undefined);
   const [designSpecArtifact, setDesignSpecArtifact] = useState<RunArtifact | undefined>(undefined);
   const [artifactError, setArtifactError] = useState('');
   const [auditResult, setAuditResult] = useState<VerifyAuditChainResponse | undefined>(undefined);
@@ -220,6 +221,18 @@ export default function RunWorkbenchScreen() {
       }
       if (target === 'preview') {
         setPreviewArtifact(art);
+        // Best-effort auto-pairing of optional Playwright DOM-map sidecar.
+        const sidecarId = `${idVal.trim()}.dom-map.json`;
+        try {
+          const sidecar = await fetchArtifact.mutateAsync({ workflowId, artifactId: sidecarId });
+          if (sidecar.contentType.toLowerCase().includes('json')) {
+            setDomMapArtifact(sidecar);
+          } else {
+            setDomMapArtifact(undefined);
+          }
+        } catch {
+          setDomMapArtifact(undefined);
+        }
       } else {
         setDesignSpecArtifact(art);
       }
@@ -738,6 +751,7 @@ export default function RunWorkbenchScreen() {
               expectedHeadSha={mergeHeadSha}
               designSpecArtifact={designSpecArtifact}
               previewArtifact={previewArtifact}
+              domMapArtifact={domMapArtifact}
               canSteerTask={canSteer}
               loading={createReviewThread.isPending || steerTask.isPending}
               onAnnotateScreenshot={

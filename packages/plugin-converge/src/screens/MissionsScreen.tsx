@@ -13,6 +13,7 @@ import {
 import { useRouter } from 'expo-router';
 import {
   formatTimestamp,
+  useCallerIdentity,
   useCreateMission,
   useMissions,
   useSaveTemplate,
@@ -20,13 +21,20 @@ import {
 } from '../api/queries';
 import { AutonomyTier } from '../gen/converge/v1/converge_pb';
 import { MissionLane, MissionState, type MissionTemplate } from '../gen/converge/v1/mission_pb';
-import { useUIStore, useTheme, ZERO_PHI_TEXT_INPUT_PROPS } from '@divergedev/remote-core';
+import {
+  isGuidedWorkspace,
+  useUIStore,
+  useTheme,
+  ZERO_PHI_TEXT_INPUT_PROPS,
+} from '@divergedev/remote-core';
 
 export default function MissionsScreen() {
   const theme = useTheme();
   const router = useRouter();
   const search = useUIStore((s) => s.missionSearch);
   const setSearch = useUIStore((s) => s.setMissionSearch);
+  const { data: identity } = useCallerIdentity();
+  const isGuided = isGuidedWorkspace(identity?.capabilities);
   const { data: missions = [], isLoading, refetch } = useMissions(50);
   const { data: templates = [] } = useTemplates();
   const createMission = useCreateMission();
@@ -123,14 +131,16 @@ export default function MissionsScreen() {
           >
             <Text style={{ color: theme.text, fontWeight: '600', fontSize: 13 }}>Refresh</Text>
           </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Save as Template"
-            onPress={() => setShowTemplate(true)}
-            style={[styles.secondaryBtn, { borderColor: theme.border, backgroundColor: theme.surface }]}
-          >
-            <Text style={{ color: theme.text, fontWeight: '600', fontSize: 13 }}>Save as Template</Text>
-          </Pressable>
+          {!isGuided ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Save as Template"
+              onPress={() => setShowTemplate(true)}
+              style={[styles.secondaryBtn, { borderColor: theme.border, backgroundColor: theme.surface }]}
+            >
+              <Text style={{ color: theme.text, fontWeight: '600', fontSize: 13 }}>Save as Template</Text>
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="New mission"
