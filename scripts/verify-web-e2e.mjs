@@ -151,7 +151,8 @@ function buildMockResponse(rpcName) {
     }
     case 'ListActionInbox': {
       const item = msg(fMsg(1, runSummary), fStr(2, 'approve_merge'), fStr(3, 'human'), fMsg(6, nowTs));
-      return msg(fMsg(1, item));
+      const inboxSummary = msg(fInt(1, 1), fInt(3, 1), fMsg(6, nowTs));
+      return msg(fMsg(1, item), fInt(3, 1), fMsg(4, inboxSummary));
     }
     case 'ListMissions':
       return msg(fMsg(1, missionSummary), fInt(3, 1));
