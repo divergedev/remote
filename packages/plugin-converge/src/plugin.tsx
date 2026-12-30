@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import {
   ConnectionBanner,
   SessionErrorBanner,
+  isGuidedWorkspace,
   useSessionStore,
   type ParsedConvergeError,
   type RemotePlugin,
@@ -18,13 +19,14 @@ function ConvergePushBridge() {
   return null;
 }
 
-function ConvergeSessionBanner() {
+export function ConvergeSessionBanner() {
   const { data: identity, refetch } = useCallerIdentity();
   const flagsRes = useControlFlags();
   const summaryRes = useFactorySummary();
   const errorsByKey = useSessionStore((s) => s.errorsByKey);
   const paused = Boolean(flagsRes?.data?.paused ?? summaryRes?.data?.controlFlags?.paused);
   const breakerOpen = Boolean(summaryRes?.data?.canaryCircuitOpen);
+  const isGuided = isGuidedWorkspace(identity?.capabilities);
 
   if (paused || breakerOpen) {
     const parts: string[] = [];
@@ -33,7 +35,9 @@ function ConvergeSessionBanner() {
     const priorityError: ParsedConvergeError = {
       kind: 'RATE_LIMITED',
       code: paused ? 'FACTORY_PAUSED' : 'BREAKER_OPEN',
-      message: `${parts.join(' · ')} — tap Ops to inspect`,
+      message: isGuided
+        ? 'Workspace runs are currently paused by an administrator'
+        : `${parts.join(' · ')} — tap Ops to inspect`,
       plane: 'converge',
       retryable: true,
       requiresStepUp: false,
@@ -44,8 +48,8 @@ function ConvergeSessionBanner() {
       <ConnectionBanner
         error={priorityError}
         extraErrors={extraErrors}
-        actionLabelOverride="Ops"
-        onAction={() => router.push('/(tabs)/ops' as never)}
+        actionLabelOverride={isGuided ? 'Refresh' : 'Ops'}
+        onAction={isGuided ? () => void refetch() : () => router.push('/(tabs)/ops' as never)}
       />
     );
   }
@@ -67,9 +71,30 @@ export const convergePlugin: RemotePlugin = {
   tabs: [
     { id: 'inbox', href: '/(tabs)/inbox', match: '/inbox', label: 'Inbox', order: 10 },
     { id: 'missions', href: '/(tabs)/missions', match: '/missions', label: 'Missions', order: 20 },
-    { id: 'floor', href: '/(tabs)/floor', match: '/floor', label: 'Floor', order: 30 },
-    { id: 'catalog', href: '/(tabs)/catalog', match: '/catalog', label: 'Catalog', order: 40 },
-    { id: 'ops', href: '/(tabs)/ops', match: '/ops', label: 'Ops', order: 50 },
+    {
+      id: 'floor',
+      href: '/(tabs)/floor',
+      match: '/floor',
+      label: 'Floor',
+      order: 30,
+      isVisible: (ctx) => !ctx.isGuidedMode,
+    },
+    {
+      id: 'catalog',
+      href: '/(tabs)/catalog',
+      match: '/catalog',
+      label: 'Catalog',
+      order: 40,
+      isVisible: (ctx) => !ctx.isGuidedMode,
+    },
+    {
+      id: 'ops',
+      href: '/(tabs)/ops',
+      match: '/ops',
+      label: 'Ops',
+      order: 50,
+      isVisible: (ctx) => !ctx.isGuidedMode,
+    },
   ],
   deepLinkPrefixes: ['/inbox', '/missions', '/runs', '/incidents', '/floor', '/catalog', '/ops'],
   RootBridge: ConvergePushBridge,

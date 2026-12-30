@@ -15,6 +15,7 @@ import {
   CommandPalette,
   PluginSlots,
   QrPairModal,
+  isGuidedWorkspace,
   sanitizeDisplayText,
   usePluginRegistry,
   useRemoteApp,
@@ -114,12 +115,16 @@ export function TabsLayout() {
     [pairedCells, activeCellUrl],
   );
   const { data: identity } = useCallerIdentity();
+  const workspaceCapabilities = identity?.capabilities ?? null;
+  const isGuidedMode = isGuidedWorkspace(workspaceCapabilities);
   const [qrOpen, setQrOpen] = useState(false);
 
   const allNavItems = registry.getTabs({
     activeCell,
     pairedCells,
     isWeb: Platform.OS === 'web',
+    capabilities: workspaceCapabilities,
+    isGuidedMode,
   });
   const navItems = useMemo(
     () => (demoMode ? allNavItems.filter((t) => t.pluginId === 'ext') : allNavItems),
@@ -140,14 +145,16 @@ export function TabsLayout() {
         onSelect: () => router.replace(tab.href as never),
       });
     }
-    items.push({
-      id: 'nav-core-doctor',
-      label: 'Connection Doctor',
-      subtitle: 'Inspect active cells and errors',
-      group: 'Navigate',
-      keywords: 'doctor debug status errors',
-      onSelect: () => router.push('/p/core/doctor' as never),
-    });
+    if (!isGuidedMode) {
+      items.push({
+        id: 'nav-core-doctor',
+        label: 'Connection Doctor',
+        subtitle: 'Inspect active cells and errors',
+        group: 'Navigate',
+        keywords: 'doctor debug status errors',
+        onSelect: () => router.push('/p/core/doctor' as never),
+      });
+    }
     for (const mod of modulesForActiveCell) {
       const modId = mod.moduleId ?? mod.id;
       items.push({
@@ -173,7 +180,7 @@ export function TabsLayout() {
       });
     }
     return items;
-  }, [modulesForActiveCell, navItems, pairedCells, queryClient, router, switchCell]);
+  }, [isGuidedMode, modulesForActiveCell, navItems, pairedCells, queryClient, router, switchCell]);
 
   return (
     <View style={[styles.shell, { backgroundColor: theme.bg }]}>
@@ -194,6 +201,14 @@ export function TabsLayout() {
           <Text accessibilityRole="header" style={[styles.brand, { color: theme.text }]} numberOfLines={1}>
             {appName}
           </Text>
+          {isGuidedMode ? (
+            <View
+              accessibilityLabel="Guided workspace mode"
+              style={[styles.modeBadge, { borderColor: theme.border, backgroundColor: theme.surfaceAlt }]}
+            >
+              <Text style={[styles.modeBadgeText, { color: theme.textMuted }]}>Guided</Text>
+            </View>
+          ) : null}
           <CellSwitcher
             currentRegion={identity?.cellRegion ?? activeCell?.cellRegion ?? ''}
             currentDisplayName={identity?.cellDisplayName || activeCell?.displayName || undefined}
@@ -282,15 +297,17 @@ export function TabsLayout() {
                 );
               })}
             </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push('/p/core/doctor' as never)}
-              style={styles.railItem}
-            >
-              <Text style={[styles.navText, { color: theme.textMuted, fontSize: 12 }]}>
-                Connection Doctor
-              </Text>
-            </Pressable>
+            {!isGuidedMode ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push('/p/core/doctor' as never)}
+                style={styles.railItem}
+              >
+                <Text style={[styles.navText, { color: theme.textMuted, fontSize: 12 }]}>
+                  Connection Doctor
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 
@@ -386,6 +403,17 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.3,
     flexShrink: 0,
+  },
+  modeBadge: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    flexShrink: 0,
+  },
+  modeBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   connectBtn: {
     borderWidth: 1,

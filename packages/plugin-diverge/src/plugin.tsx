@@ -18,7 +18,8 @@ export const divergePlugin: RemotePlugin = {
       href: '/p/diverge/hub',
       match: '/p/diverge',
       order: 60,
-      isVisible: ({ pairedCells }) =>
+      isVisible: ({ pairedCells, isGuidedMode }) =>
+        !isGuidedMode &&
         pairedCells.some((c) => (c.plane ?? 'converge').trim().toLowerCase() === 'diverge'),
     },
   ],

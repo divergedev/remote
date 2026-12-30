@@ -13,10 +13,48 @@ export interface IncidentDetailSectionsContext {
   incidentId: string;
 }
 
+export interface WorkspaceCapabilities {
+  canCreateMission?: boolean;
+  canChat?: boolean;
+  canSubmitTask?: boolean;
+  canSteerTask?: boolean;
+  canApprovePlan?: boolean;
+  canMergeChange?: boolean;
+  canFleetRollout?: boolean;
+  canWriteFlags?: boolean;
+  canResetCanary?: boolean;
+  canVerifyAudit?: boolean;
+  canProposeRule?: boolean;
+}
+
+/**
+ * Returns true when an authenticated caller has loaded capabilities and holds
+ * none of the operator or engineering execution permissions. Returns false
+ * while capabilities are unknown (null/undefined) to preserve default views.
+ */
+export function isGuidedWorkspace(
+  capabilities?: WorkspaceCapabilities | null,
+): boolean {
+  if (!capabilities) {
+    return false;
+  }
+  return !(
+    Boolean(capabilities.canSubmitTask) ||
+    Boolean(capabilities.canMergeChange) ||
+    Boolean(capabilities.canFleetRollout) ||
+    Boolean(capabilities.canWriteFlags) ||
+    Boolean(capabilities.canResetCanary) ||
+    Boolean(capabilities.canVerifyAudit) ||
+    Boolean(capabilities.canProposeRule)
+  );
+}
+
 export interface PluginVisibilityContext {
   activeCell: CellConfig | null;
   pairedCells: CellConfig[];
   isWeb: boolean;
+  capabilities?: WorkspaceCapabilities | null;
+  isGuidedMode?: boolean;
 }
 
 export interface PluginTab {
