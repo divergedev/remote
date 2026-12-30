@@ -188,8 +188,9 @@ export function useActionInbox(limitOrOptions: number | ActionInboxQueryOptions 
 
   const firstPage = pages[0];
   const lastPage = pages.length > 0 ? pages[pages.length - 1] : undefined;
-  const totalCount = lastPage?.totalCount ?? firstPage?.totalCount ?? items.length;
   const summary = lastPage?.summary ?? firstPage?.summary ?? null;
+  const rawTotal = lastPage?.totalCount ?? firstPage?.totalCount ?? 0;
+  const totalCount = summary ? rawTotal : rawTotal > 0 ? rawTotal : items.length;
 
   return {
     ...query,

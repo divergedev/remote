@@ -99,6 +99,7 @@ export default function InboxScreen() {
   const theme = useTheme();
   const router = useRouter();
   const activeCell = useSessionStore((s) => s.getActiveCellForPlane('converge'));
+  const disableExternalLinks = useSessionStore((s) => Boolean(s.orgPolicy?.disableExternalLinks));
   const [filter, setFilter] = useState<ActionInboxFilter>('all');
   const {
     items = [],
@@ -106,6 +107,9 @@ export default function InboxScreen() {
     summary: serverSummary,
     isLoading,
     isRefetching,
+    isError,
+    error,
+    isFetchNextPageError = false,
     refetch,
     hasNextPage = false,
     isFetchingNextPage = false,
@@ -123,6 +127,13 @@ export default function InboxScreen() {
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const canSteer = Boolean(identity?.capabilities?.canSteerTask);
+  const queryErrorMessage = isError
+    ? error instanceof Error
+      ? error.message
+      : String(error || 'Failed to load Action Inbox.')
+    : isFetchNextPageError
+      ? 'Failed to load more inbox items.'
+      : null;
 
   const summary = useMemo(() => {
     if (serverSummary) {
@@ -371,8 +382,64 @@ export default function InboxScreen() {
         </View>
       ) : null}
 
+      {(isError || isFetchNextPageError) && items.length > 0 ? (
+        <View
+          accessibilityRole="alert"
+          style={[styles.feedbackBanner, { borderColor: theme.danger, backgroundColor: theme.dangerBg }]}
+        >
+          <Text style={{ color: theme.dangerText, fontSize: 13 }}>
+            {queryErrorMessage ?? 'Failed to load Action Inbox.'}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Retry loading inbox"
+            disabled={isLoading || isRefetching || isFetchingNextPage}
+            onPress={() =>
+              void (isFetchNextPageError && fetchNextPage ? fetchNextPage() : refetch())
+            }
+            style={[
+              styles.quickBtn,
+              {
+                marginTop: 8,
+                alignSelf: 'flex-start',
+                borderColor: theme.danger,
+                backgroundColor: theme.surface,
+              },
+            ]}
+          >
+            <Text style={{ color: theme.dangerText, fontWeight: '700', fontSize: 12 }}>Retry</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {isLoading ? (
         <ActivityIndicator color={theme.primary} style={{ marginTop: 24 }} />
+      ) : isError && items.length === 0 ? (
+        <View
+          accessibilityRole="alert"
+          style={[styles.card, { backgroundColor: theme.dangerBg, borderColor: theme.danger }]}
+        >
+          <Text style={[styles.hint, { color: theme.dangerText }]}>
+            {queryErrorMessage ?? 'Failed to load Action Inbox.'}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Retry loading inbox"
+            disabled={isRefetching}
+            onPress={() => void refetch()}
+            style={[
+              styles.quickBtn,
+              {
+                marginTop: 6,
+                alignSelf: 'flex-start',
+                borderColor: theme.danger,
+                backgroundColor: theme.surface,
+              },
+            ]}
+          >
+            <Text style={{ color: theme.dangerText, fontWeight: '700', fontSize: 12 }}>Retry</Text>
+          </Pressable>
+        </View>
       ) : filteredItems.length === 0 ? (
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <Text style={[styles.hint, { color: theme.textMuted }]}>
@@ -395,7 +462,9 @@ export default function InboxScreen() {
           const isExitedExternal = isExternal && state === 'ESCALATED';
           const steerOpen = expandedSteerId === run.workflowId;
           const safeChangeUrl =
-            run.changeUrl && isSafeHttpUrl(run.changeUrl) ? run.changeUrl : null;
+            run.changeUrl && !disableExternalLinks && isSafeHttpUrl(run.changeUrl)
+              ? run.changeUrl
+              : null;
 
           return (
             <View
