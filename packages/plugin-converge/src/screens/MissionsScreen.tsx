@@ -22,7 +22,7 @@ import {
 import { AutonomyTier } from '../gen/converge/v1/converge_pb';
 import { MissionLane, MissionState, type MissionTemplate } from '../gen/converge/v1/mission_pb';
 import {
-  isGuidedWorkspace,
+  resolveGuidedMode,
   useUIStore,
   useTheme,
   ZERO_PHI_TEXT_INPUT_PROPS,
@@ -34,7 +34,8 @@ export default function MissionsScreen() {
   const search = useUIStore((s) => s.missionSearch);
   const setSearch = useUIStore((s) => s.setMissionSearch);
   const { data: identity } = useCallerIdentity();
-  const isGuided = isGuidedWorkspace(identity?.capabilities);
+  const guidedPreview = useUIStore((s) => s.guidedPreview);
+  const isGuided = resolveGuidedMode(identity?.capabilities, guidedPreview);
   const { data: missions = [], isLoading, refetch } = useMissions(50);
   const { data: templates = [] } = useTemplates();
   const createMission = useCreateMission();
