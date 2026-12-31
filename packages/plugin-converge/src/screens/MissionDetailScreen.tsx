@@ -105,6 +105,7 @@ export default function MissionWorkspaceScreen() {
   const draft = useUIStore((s) => s.missionDrafts[missionId] ?? '');
   const setDraft = useUIStore((s) => s.setMissionDraft);
   const clearDraft = useUIStore((s) => s.clearMissionDraft);
+  const guidedPreview = useUIStore((s) => s.guidedPreview);
 
   const sendChat = useSendMissionChat();
   const answerClarification = useAnswerClarification();
@@ -137,7 +138,6 @@ export default function MissionWorkspaceScreen() {
   }
 
   const capabilities = identity?.capabilities;
-  const guidedPreview = useUIStore((s) => s.guidedPreview);
   const isGuided = resolveGuidedMode(capabilities, guidedPreview);
   const canApprovePlan = Boolean(capabilities?.canApprovePlan);
   const canSteer = Boolean(capabilities?.canSteerTask);
