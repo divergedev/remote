@@ -139,11 +139,11 @@ export default function MissionWorkspaceScreen() {
 
   const capabilities = identity?.capabilities;
   const isGuided = resolveGuidedMode(capabilities, guidedPreview);
-  const canApprovePlan = Boolean(capabilities?.canApprovePlan);
-  const canSteer = Boolean(capabilities?.canSteerTask);
-  const canControlRollout = Boolean(capabilities?.canFleetRollout);
-  const canMerge = Boolean(capabilities?.canMergeChange);
-  const canProposeRule = Boolean(capabilities?.canProposeRule);
+  const canApprovePlan = !isGuided && Boolean(capabilities?.canApprovePlan);
+  const canSteer = !isGuided && Boolean(capabilities?.canSteerTask);
+  const canControlRollout = !isGuided && Boolean(capabilities?.canFleetRollout);
+  const canMerge = !isGuided && Boolean(capabilities?.canMergeChange);
+  const canProposeRule = !isGuided && Boolean(capabilities?.canProposeRule);
   const approveHint = capabilities?.elevationHints?.['plan:approve'] ?? '';
   const steerHint = capabilities?.elevationHints?.['task:steer'] ?? '';
   const ruleHint = capabilities?.elevationHints?.['rule:propose'] ?? '';

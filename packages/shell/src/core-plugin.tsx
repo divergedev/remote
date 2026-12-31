@@ -2,24 +2,33 @@ import React, { useMemo } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import {
+  isGuidedWorkspace,
   logicalKeyFor,
   sanitizeDisplayText,
   useSessionStore,
   useTheme,
+  useUIStore,
   type RemotePlugin,
 } from '@divergedev/remote-core';
 
-import { useControlFlags, useFactorySummary } from '@divergedev/remote-plugin-converge';
+import { useCallerIdentity, useControlFlags, useFactorySummary } from '@divergedev/remote-plugin-converge';
 
 function MoreHubScreen() {
   const theme = useTheme();
   const activeCell = useSessionStore((s) => s.getActiveCell());
   const pairedCells = useSessionStore((s) => s.pairedCells);
   const activeCellUrl = useSessionStore((s) => s.activeCellUrl);
+  const demoMode = useSessionStore((s) => s.demoMode);
   const modules = useMemo(
     () => useSessionStore.getState().getModulesForActiveCell(),
     [pairedCells, activeCellUrl],
   );
+  const { data: identity } = useCallerIdentity();
+  const capabilities = identity?.capabilities ?? null;
+  const guidedPreview = useUIStore((s) => s.guidedPreview);
+  const setGuidedPreview = useUIStore((s) => s.setGuidedPreview);
+  const canToggleGuidedPreview =
+    !isGuidedWorkspace(capabilities) && capabilities != null && !demoMode;
   const flagsRes = useControlFlags();
   const summaryRes = useFactorySummary();
   const opsAlertActive = Boolean(
@@ -28,6 +37,17 @@ function MoreHubScreen() {
   const hasDiverge = pairedCells.some(
     (c) => (c.plane ?? 'converge').trim().toLowerCase() === 'diverge',
   );
+
+  const handleToggleGuidedPreview = () => {
+    if (!canToggleGuidedPreview) {
+      return;
+    }
+    const next = !guidedPreview;
+    setGuidedPreview(next);
+    if (next) {
+      router.replace('/missions' as never);
+    }
+  };
 
   const items: { label: string; subtitle: string; href: string; alertDot?: boolean }[] = [
     {
@@ -70,6 +90,27 @@ function MoreHubScreen() {
       </Text>
 
       <View style={styles.list}>
+        {canToggleGuidedPreview ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={handleToggleGuidedPreview}
+            style={[
+              styles.card,
+              guidedPreview
+                ? { backgroundColor: theme.warnBg, borderColor: theme.warn }
+                : { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: guidedPreview ? theme.warnText : theme.text }]}>
+              {guidedPreview ? 'Exit Guided Preview' : 'Guided View'}
+            </Text>
+            <Text style={[styles.cardSub, { color: guidedPreview ? theme.warnText : theme.textMuted }]}>
+              {guidedPreview
+                ? 'Return to full operator workspace'
+                : 'Preview the simplified contributor workspace'}
+            </Text>
+          </Pressable>
+        ) : null}
         {items.map((item) => (
           <Pressable
             key={item.href}

@@ -1,9 +1,10 @@
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 import {
   createPluginRegistry,
   isGuidedWorkspace,
   resolveGuidedMode,
+  useSessionStore,
   useUIStore,
   type CellConfig,
   type WorkspaceCapabilities,
@@ -11,12 +12,20 @@ import {
 import { candelaPlugin } from '@divergedev/remote-plugin-candela';
 import { convergePlugin, ConvergeSessionBanner } from '@divergedev/remote-plugin-converge';
 import { divergePlugin } from '@divergedev/remote-plugin-diverge';
+import { corePlugin } from '@divergedev/remote-shell';
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 jest.mock('expo-router', () => ({
-  router: { push: mockPush, replace: mockReplace },
-  useRouter: () => ({ push: mockPush, replace: mockReplace, back: jest.fn() }),
+  router: {
+    push: (...args: unknown[]) => mockPush(...args),
+    replace: (...args: unknown[]) => mockReplace(...args),
+  },
+  useRouter: () => ({
+    push: (...args: unknown[]) => mockPush(...args),
+    replace: (...args: unknown[]) => mockReplace(...args),
+    back: jest.fn(),
+  }),
 }));
 
 const mockCallerIdentity = jest.fn();
@@ -181,5 +190,38 @@ describe('Guided Mode (capability-driven workspace)', () => {
     expect(getByText('Workspace runs are currently paused by an administrator')).toBeTruthy();
     expect(queryByText('Ops')).toBeNull();
     expect(getByText('Refresh')).toBeTruthy();
+  });
+
+  it('shows Guided View toggle card in MoreHubScreen for eligible engineers and navigates to /missions', async () => {
+    const MoreHubScreen = corePlugin.routes![0].component;
+    useSessionStore.setState({ demoMode: false });
+    mockCallerIdentity.mockReturnValue({
+      data: { capabilities: ENGINEER_CAPS, sessionRefreshUrl: '', cellRegion: 'us' },
+      refetch: jest.fn(),
+    });
+    mockControlFlags.mockReturnValue({ data: { paused: false } });
+    mockFactorySummary.mockReturnValue({ data: { controlFlags: { paused: false }, canaryCircuitOpen: false } });
+
+    const { getByText } = await render(<MoreHubScreen pluginId="core" path="more" params={{}} />);
+    const toggleCard = getByText('Guided View');
+    expect(toggleCard).toBeTruthy();
+    fireEvent.press(toggleCard);
+    expect(useUIStore.getState().guidedPreview).toBe(true);
+    expect(mockReplace).toHaveBeenCalledWith('/missions');
+  });
+
+  it('hides Guided View toggle card in MoreHubScreen for capability-guided callers', async () => {
+    const MoreHubScreen = corePlugin.routes![0].component;
+    useSessionStore.setState({ demoMode: false });
+    mockCallerIdentity.mockReturnValue({
+      data: { capabilities: GUIDED_CAPS, sessionRefreshUrl: '', cellRegion: 'us' },
+      refetch: jest.fn(),
+    });
+    mockControlFlags.mockReturnValue({ data: { paused: false } });
+    mockFactorySummary.mockReturnValue({ data: { controlFlags: { paused: false }, canaryCircuitOpen: false } });
+
+    const { queryByText } = await render(<MoreHubScreen pluginId="core" path="more" params={{}} />);
+    expect(queryByText('Guided View')).toBeNull();
+    expect(queryByText('Exit Guided Preview')).toBeNull();
   });
 });
