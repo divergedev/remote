@@ -253,7 +253,7 @@ export function TabsLayout() {
           ) : canToggleGuidedPreview && guidedPreview ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Exit Guided Mode Preview"
+              accessibilityLabel="Guided Preview · Exit"
               onPress={handleToggleGuidedPreview}
               style={[styles.connectBtn, { borderColor: theme.warn, backgroundColor: theme.warnBg }]}
             >
@@ -291,7 +291,7 @@ export function TabsLayout() {
             {canToggleGuidedPreview && !guidedPreview ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Preview Guided Mode"
+                accessibilityLabel="Guided View"
                 onPress={handleToggleGuidedPreview}
                 style={[styles.connectBtn, { borderColor: theme.border, backgroundColor: theme.surfaceAlt }]}
               >
