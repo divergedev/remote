@@ -49,6 +49,18 @@ export function isGuidedWorkspace(
   );
 }
 
+/**
+ * Resolves effective Guided Mode by OR-ing capability-enforced Guided Mode
+ * with an optional in-memory operator preview toggle. Capability-guided
+ * callers can never exit Guided Mode via preview state.
+ */
+export function resolveGuidedMode(
+  capabilities?: WorkspaceCapabilities | null,
+  guidedPreview?: boolean,
+): boolean {
+  return isGuidedWorkspace(capabilities) || Boolean(guidedPreview);
+}
+
 export interface PluginVisibilityContext {
   activeCell: CellConfig | null;
   pairedCells: CellConfig[];

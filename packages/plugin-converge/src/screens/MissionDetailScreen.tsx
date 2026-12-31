@@ -13,7 +13,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   PluginSlots,
   ZERO_PHI_TEXT_INPUT_PROPS,
-  isGuidedWorkspace,
+  resolveGuidedMode,
 } from '@divergedev/remote-core';
 import {
   formatTimestamp,
@@ -137,7 +137,8 @@ export default function MissionWorkspaceScreen() {
   }
 
   const capabilities = identity?.capabilities;
-  const isGuided = isGuidedWorkspace(capabilities);
+  const guidedPreview = useUIStore((s) => s.guidedPreview);
+  const isGuided = resolveGuidedMode(capabilities, guidedPreview);
   const canApprovePlan = Boolean(capabilities?.canApprovePlan);
   const canSteer = Boolean(capabilities?.canSteerTask);
   const canControlRollout = Boolean(capabilities?.canFleetRollout);

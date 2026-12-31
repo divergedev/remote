@@ -3,8 +3,9 @@ import { router } from 'expo-router';
 import {
   ConnectionBanner,
   SessionErrorBanner,
-  isGuidedWorkspace,
+  resolveGuidedMode,
   useSessionStore,
+  useUIStore,
   type ParsedConvergeError,
   type RemotePlugin,
 } from '@divergedev/remote-core';
@@ -26,7 +27,8 @@ export function ConvergeSessionBanner() {
   const errorsByKey = useSessionStore((s) => s.errorsByKey);
   const paused = Boolean(flagsRes?.data?.paused ?? summaryRes?.data?.controlFlags?.paused);
   const breakerOpen = Boolean(summaryRes?.data?.canaryCircuitOpen);
-  const isGuided = isGuidedWorkspace(identity?.capabilities);
+  const guidedPreview = useUIStore((s) => s.guidedPreview);
+  const isGuided = resolveGuidedMode(identity?.capabilities, guidedPreview);
 
   if (paused || breakerOpen) {
     const parts: string[] = [];

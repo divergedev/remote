@@ -6,6 +6,7 @@ export interface UIState {
   missionDrafts: Record<string, string>;
   moduleFilterText: Record<string, string>;
   moduleParamDrafts: Record<string, Record<string, string>>;
+  guidedPreview: boolean;
   setMissionSearch: (q: string) => void;
   setCatalogSearch: (q: string) => void;
   setMissionDraft: (missionId: string, text: string) => void;
@@ -14,6 +15,8 @@ export interface UIState {
   clearModuleFilterText: (key: string) => void;
   setModuleParamDraft: (key: string, draft: Record<string, string>) => void;
   clearModuleParamDraft: (key: string) => void;
+  setGuidedPreview: (enabled: boolean) => void;
+  toggleGuidedPreview: () => void;
   resetTransientState: () => void;
 }
 
@@ -23,6 +26,7 @@ export const useUIStore = create<UIState>((set) => ({
   missionDrafts: {},
   moduleFilterText: {},
   moduleParamDrafts: {},
+  guidedPreview: false,
 
   setMissionSearch: (missionSearch) => set({ missionSearch }),
   setCatalogSearch: (catalogSearch) => set({ catalogSearch }),
@@ -56,6 +60,8 @@ export const useUIStore = create<UIState>((set) => ({
       delete next[key];
       return { moduleParamDrafts: next };
     }),
+  setGuidedPreview: (guidedPreview) => set({ guidedPreview }),
+  toggleGuidedPreview: () => set((s) => ({ guidedPreview: !s.guidedPreview })),
   resetTransientState: () =>
     set({
       missionSearch: '',
@@ -63,5 +69,6 @@ export const useUIStore = create<UIState>((set) => ({
       missionDrafts: {},
       moduleFilterText: {},
       moduleParamDrafts: {},
+      guidedPreview: false,
     }),
 }));

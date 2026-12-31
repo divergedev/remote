@@ -16,11 +16,13 @@ import {
   PluginSlots,
   QrPairModal,
   isGuidedWorkspace,
+  resolveGuidedMode,
   sanitizeDisplayText,
   usePluginRegistry,
   useRemoteApp,
   useSessionStore,
   useTheme,
+  useUIStore,
   type CommandPaletteItem,
   type ResolvedPluginTab,
 } from '@divergedev/remote-core';
@@ -116,8 +118,36 @@ export function TabsLayout() {
   );
   const { data: identity } = useCallerIdentity();
   const workspaceCapabilities = identity?.capabilities ?? null;
-  const isGuidedMode = isGuidedWorkspace(workspaceCapabilities);
+  const capabilityGuided = isGuidedWorkspace(workspaceCapabilities);
+  const guidedPreview = useUIStore((s) => s.guidedPreview);
+  const setGuidedPreview = useUIStore((s) => s.setGuidedPreview);
+  const canToggleGuidedPreview =
+    !capabilityGuided && workspaceCapabilities != null && !demoMode;
+  const isGuidedMode = resolveGuidedMode(
+    workspaceCapabilities,
+    canToggleGuidedPreview && guidedPreview,
+  );
   const [qrOpen, setQrOpen] = useState(false);
+
+  const handleToggleGuidedPreview = () => {
+    if (!canToggleGuidedPreview) {
+      return;
+    }
+    const next = !guidedPreview;
+    setGuidedPreview(next);
+    if (next) {
+      const normalized = pathname || '/';
+      const allowedInGuided =
+        normalized === '/' ||
+        normalized === '/inbox' ||
+        normalized.startsWith('/inbox/') ||
+        normalized === '/missions' ||
+        normalized.startsWith('/missions/');
+      if (!allowedInGuided) {
+        router.replace('/missions' as never);
+      }
+    }
+  };
 
   const allNavItems = registry.getTabs({
     activeCell,
@@ -179,8 +209,20 @@ export function TabsLayout() {
         onSelect: () => switchCell(cell.apiBaseUrl, queryClient),
       });
     }
+    if (canToggleGuidedPreview) {
+      items.push({
+        id: 'toggle-guided-preview',
+        label: guidedPreview ? 'Exit Guided Mode Preview' : 'Preview Guided Mode',
+        subtitle: guidedPreview
+          ? 'Return to full operator workspace'
+          : 'Inspect workspace as a guided contributor (in-memory)',
+        group: 'Workspace',
+        keywords: 'guided preview view mode pm designer',
+        onSelect: handleToggleGuidedPreview,
+      });
+    }
     return items;
-  }, [isGuidedMode, modulesForActiveCell, navItems, pairedCells, queryClient, router, switchCell]);
+  }, [canToggleGuidedPreview, guidedPreview, handleToggleGuidedPreview, isGuidedMode, modulesForActiveCell, navItems, pairedCells, queryClient, router, switchCell]);
 
   return (
     <View style={[styles.shell, { backgroundColor: theme.bg }]}>
@@ -201,13 +243,24 @@ export function TabsLayout() {
           <Text accessibilityRole="header" style={[styles.brand, { color: theme.text }]} numberOfLines={1}>
             {appName}
           </Text>
-          {isGuidedMode ? (
+          {capabilityGuided ? (
             <View
               accessibilityLabel="Guided workspace mode"
               style={[styles.modeBadge, { borderColor: theme.border, backgroundColor: theme.surfaceAlt }]}
             >
               <Text style={[styles.modeBadgeText, { color: theme.textMuted }]}>Guided</Text>
             </View>
+          ) : canToggleGuidedPreview && guidedPreview ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Exit Guided Mode Preview"
+              onPress={handleToggleGuidedPreview}
+              style={[styles.connectBtn, { borderColor: theme.warn, backgroundColor: theme.warnBg }]}
+            >
+              <Text numberOfLines={1} style={[styles.connectBtnText, { color: theme.warnText }]}>
+                Guided Preview · Exit
+              </Text>
+            </Pressable>
           ) : null}
           <CellSwitcher
             currentRegion={identity?.cellRegion ?? activeCell?.cellRegion ?? ''}
@@ -235,7 +288,17 @@ export function TabsLayout() {
         {isWide ? (
           <View style={styles.headerRight}>
             <PluginSlots slot="header.actions" />
-            {Platform.OS === 'web' && !demoMode ? (
+            {canToggleGuidedPreview && !guidedPreview ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Preview Guided Mode"
+                onPress={handleToggleGuidedPreview}
+                style={[styles.connectBtn, { borderColor: theme.border, backgroundColor: theme.surfaceAlt }]}
+              >
+                <Text style={[styles.connectBtnText, { color: theme.textMuted }]}>Guided View</Text>
+              </Pressable>
+            ) : null}
+            {Platform.OS === 'web' && !demoMode && !isGuidedMode ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Connect Phone"

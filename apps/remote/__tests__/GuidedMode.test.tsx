@@ -3,6 +3,8 @@ import { render } from '@testing-library/react-native';
 import {
   createPluginRegistry,
   isGuidedWorkspace,
+  resolveGuidedMode,
+  useUIStore,
   type CellConfig,
   type WorkspaceCapabilities,
 } from '@divergedev/remote-core';
@@ -51,6 +53,7 @@ const ENGINEER_CAPS: WorkspaceCapabilities = {
 describe('Guided Mode (capability-driven workspace)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    useUIStore.getState().resetTransientState();
   });
 
   it('classifies workspace mode accurately from capabilities', () => {
@@ -143,5 +146,40 @@ describe('Guided Mode (capability-driven workspace)', () => {
     const { getByText } = await render(<ConvergeSessionBanner />);
     expect(getByText(/Factory PAUSED/)).toBeTruthy();
     expect(getByText('Ops')).toBeTruthy();
+  });
+
+  it('resolves operator preview toggle safely without letting guided callers exit', () => {
+    expect(resolveGuidedMode(GUIDED_CAPS, false)).toBe(true);
+    expect(resolveGuidedMode(GUIDED_CAPS, true)).toBe(true);
+    expect(resolveGuidedMode(ENGINEER_CAPS, false)).toBe(false);
+    expect(resolveGuidedMode(ENGINEER_CAPS, true)).toBe(true);
+    expect(resolveGuidedMode(null, false)).toBe(false);
+    expect(resolveGuidedMode(null, true)).toBe(true);
+  });
+
+  it('manages guidedPreview strictly in-memory inside useUIStore', () => {
+    expect(useUIStore.getState().guidedPreview).toBe(false);
+    useUIStore.getState().toggleGuidedPreview();
+    expect(useUIStore.getState().guidedPreview).toBe(true);
+    useUIStore.getState().setGuidedPreview(false);
+    expect(useUIStore.getState().guidedPreview).toBe(false);
+    useUIStore.getState().setGuidedPreview(true);
+    useUIStore.getState().resetTransientState();
+    expect(useUIStore.getState().guidedPreview).toBe(false);
+  });
+
+  it('hides Ops shortcut in ConvergeSessionBanner when engineer enables Guided View preview', async () => {
+    useUIStore.getState().setGuidedPreview(true);
+    mockCallerIdentity.mockReturnValue({
+      data: { capabilities: ENGINEER_CAPS, sessionRefreshUrl: '', cellRegion: 'us' },
+      refetch: jest.fn(),
+    });
+    mockControlFlags.mockReturnValue({ data: { paused: true } });
+    mockFactorySummary.mockReturnValue({ data: { controlFlags: { paused: true }, canaryCircuitOpen: false } });
+
+    const { getByText, queryByText } = await render(<ConvergeSessionBanner />);
+    expect(getByText('Workspace runs are currently paused by an administrator')).toBeTruthy();
+    expect(queryByText('Ops')).toBeNull();
+    expect(getByText('Refresh')).toBeTruthy();
   });
 });
