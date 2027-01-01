@@ -66,9 +66,54 @@ const TINY_PNG = Buffer.from(
   'base64',
 );
 
+// Valid 1x1 lossy VP8 WebP
+const TINY_WEBP = Buffer.from(
+  'UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
+  'base64',
+);
+
+function decodeStringField(buf, targetField) {
+  let i = 0;
+  const readVarint = () => {
+    let result = 0n;
+    let shift = 0n;
+    while (i < buf.length) {
+      const b = BigInt(buf[i++]);
+      result |= (b & 0x7fn) << shift;
+      if ((b & 0x80n) === 0n) return result;
+      shift += 7n;
+    }
+    return result;
+  };
+  while (i < buf.length) {
+    const header = readVarint();
+    const fieldNum = Number(header >> 3n);
+    const wireType = Number(header & 0x7n);
+    if (wireType === 0) {
+      readVarint();
+    } else if (wireType === 2) {
+      const len = Number(readVarint());
+      const slice = buf.subarray(i, i + len);
+      i += len;
+      if (fieldNum === targetField) {
+        return slice.toString('utf8');
+      }
+    } else if (wireType === 1) {
+      i += 8;
+    } else if (wireType === 5) {
+      i += 4;
+    } else {
+      break;
+    }
+  }
+  return '';
+}
+
+const artifactRequests = [];
+
 const nowTs = msg(fInt(1, 1734700000));
 
-function buildMockResponse(rpcName) {
+function buildMockResponse(rpcName, reqBody = Buffer.alloc(0)) {
   const caps = msg(
     fBool(1, true),
     fBool(2, true),
@@ -212,6 +257,40 @@ function buildMockResponse(rpcName) {
       const gate2 = msg(fStr(1, 'dlp_clean'), fBool(2, true), fStr(3, 'passed'), fStr(4, '0 findings'), fBool(5, true));
       const gate3 = msg(fStr(1, 'review_approved'), fBool(2, false), fStr(3, 'pending'), fStr(4, 'Awaiting human'), fBool(5, true));
       const ev = msg(fInt(1, 1), fStr(2, 'wf-demo-1'), fStr(3, 'STEP_STARTED'), fStr(4, '{"step":"verify"}'), fMsg(5, nowTs));
+      // Intentionally emit step 1 before step 0 to verify client grouping/ordering by (scenarioId, stepIndex).
+      const artStep1 = msg(
+        fStr(1, 'preview-step-1'),
+        fStr(2, 'preview-1.webp'),
+        fStr(3, 'image/webp'),
+        fStr(4, 'sha256webp1'),
+        fInt(5, TINY_WEBP.length),
+        fStr(6, 'preview_keyframe'),
+        fStr(7, 'checkout'),
+        fInt(8, 1),
+        fMsg(9, nowTs),
+      );
+      const artStep0 = msg(
+        fStr(1, 'preview-step-0'),
+        fStr(2, 'preview-0.webp'),
+        fStr(3, 'image/webp'),
+        fStr(4, 'sha256webp0'),
+        fInt(5, TINY_WEBP.length),
+        fStr(6, 'preview_keyframe'),
+        fStr(7, 'checkout'),
+        fInt(8, 0),
+        fMsg(9, nowTs),
+      );
+      const artDesign = msg(
+        fStr(1, 'design-spec-shot'),
+        fStr(2, 'design-spec.png'),
+        fStr(3, 'image/png'),
+        fStr(4, 'sha256png'),
+        fInt(5, TINY_PNG.length),
+        fStr(6, 'design_spec'),
+        fStr(7, ''),
+        fInt(8, 0),
+        fMsg(9, nowTs),
+      );
       const detail = msg(
         fMsg(1, runSummary),
         fStr(2, 'verify'),
@@ -220,6 +299,9 @@ function buildMockResponse(rpcName) {
         fMsg(4, gate2),
         fMsg(4, gate3),
         fMsg(7, ev),
+        fMsg(8, artStep1),
+        fMsg(8, artDesign),
+        fMsg(8, artStep0),
       );
       return msg(fMsg(1, detail));
     }
@@ -245,14 +327,41 @@ function buildMockResponse(rpcName) {
     case 'CommentOnChange':
       return msg(fStr(1, 'cmt-1'), fBool(2, true), fStr(4, 'Comment posted to VCS.'));
     case 'GetRunArtifact': {
+      const requestedId = decodeStringField(reqBody, 2) || 'preview-shot';
+      artifactRequests.push(requestedId);
+      if (requestedId.endsWith('.dom-map.json')) {
+        const domJson = Buffer.from('{"elements":[]}', 'utf8');
+        const sidecar = msg(
+          fStr(1, 'wf-demo-1'),
+          fStr(2, requestedId),
+          fStr(3, requestedId),
+          fStr(4, 'application/json'),
+          fBytes(5, domJson),
+          fStr(6, 'sha256dommap'),
+          fInt(7, domJson.length),
+        );
+        return msg(fMsg(1, sidecar));
+      }
+      if (requestedId === 'design-spec-shot') {
+        const art = msg(
+          fStr(1, 'wf-demo-1'),
+          fStr(2, requestedId),
+          fStr(3, 'design-spec.png'),
+          fStr(4, 'image/png'),
+          fBytes(5, TINY_PNG),
+          fStr(6, 'sha256png'),
+          fInt(7, TINY_PNG.length),
+        );
+        return msg(fMsg(1, art));
+      }
       const art = msg(
         fStr(1, 'wf-demo-1'),
-        fStr(2, 'preview-shot'),
-        fStr(3, 'preview.png'),
-        fStr(4, 'image/png'),
-        fBytes(5, TINY_PNG),
-        fStr(6, 'sha256png'),
-        fInt(7, TINY_PNG.length),
+        fStr(2, requestedId),
+        fStr(3, `${requestedId}.webp`),
+        fStr(4, 'image/webp'),
+        fBytes(5, TINY_WEBP),
+        fStr(6, `sha256-${requestedId}`),
+        fInt(7, TINY_WEBP.length),
       );
       return msg(fMsg(1, art));
     }
@@ -402,7 +511,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname.startsWith('/converge.v1.ConvergeService/')) {
     const rpcName = url.pathname.slice('/converge.v1.ConvergeService/'.length);
     const isStream = rpcName === 'WatchRunEvents' || rpcName === 'WatchMission';
-    req.resume();
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
     req.on('end', () => {
       if (isStream) {
         const endJson = Buffer.from('{}', 'utf8');
@@ -417,7 +527,7 @@ const server = http.createServer((req, res) => {
         res.end(frame);
         return;
       }
-      const body = buildMockResponse(rpcName);
+      const body = buildMockResponse(rpcName, Buffer.concat(chunks));
       res.writeHead(200, {
         'Content-Type': 'application/proto',
         'X-Content-Type-Options': 'nosniff',
@@ -623,11 +733,69 @@ try {
   await page.waitForTimeout(200);
   await page.getByRole('tab', { name: 'Live Events' }).click();
   await page.waitForTimeout(200);
+  report.checks.artifactsLazyNotFetchedBeforeTab = artifactRequests.length === 0;
+
   await page.getByRole('tab', { name: 'Artifacts' }).click();
-  await page.waitForTimeout(200);
-  await page.getByRole('button', { name: 'Load Artifact' }).click();
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(500);
   report.checks.visualComparatorRendered = (await page.textContent('body')).includes('Visual Comparator');
+  report.checks.advancedLookupCollapsedByDefault = (await page.getByLabel('Artifact ID').count()) === 0;
+
+  const filmstripLabels = await page
+    .getByLabel('Artifact filmstrip for checkout')
+    .getByRole('button')
+    .evaluateAll((els) => els.map((el) => el.textContent || ''));
+  const idx0 = filmstripLabels.findIndex((label) => label.includes('preview-0.webp'));
+  const idx1 = filmstripLabels.findIndex((label) => label.includes('preview-1.webp'));
+  report.checks.filmstripOrdered = idx0 !== -1 && idx1 !== -1 && idx0 < idx1;
+
+  report.checks.artifactsSelectiveInitialFetch =
+    artifactRequests.includes('preview-step-0') &&
+    artifactRequests.includes('design-spec-shot') &&
+    !artifactRequests.includes('preview-step-1');
+
+  const initialWebpCheck = await page.evaluate(() => {
+    const imgs = Array.from(document.querySelectorAll('[aria-label="Visual comparator and screenshot annotation"] img'));
+    const webpImgs = imgs.filter((img) => img.getAttribute('src')?.startsWith('data:image/webp;base64,'));
+    return {
+      total: imgs.length,
+      webpCount: webpImgs.length,
+      webpDecoded: webpImgs.some((img) => img.complete && img.naturalWidth > 0),
+    };
+  });
+  report.checks.webpDataUriRendered = initialWebpCheck.webpCount >= 1 && initialWebpCheck.webpDecoded;
+
+  await page.getByRole('button', { name: 'Split', exact: true }).click();
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Increase split position by 10 percent' }).click();
+  await page.waitForTimeout(200);
+  const splitImgCheck = await page.evaluate(() => {
+    const imgs = Array.from(document.querySelectorAll('[aria-label="Visual comparator and screenshot annotation"] img'));
+    return {
+      count: imgs.length,
+      allLoaded: imgs.length >= 2 && imgs.every((img) => img.complete && img.naturalWidth > 0),
+      hasWebp: imgs.some((img) => img.getAttribute('src')?.startsWith('data:image/webp;base64,') && img.naturalWidth > 0),
+      hasPng: imgs.some((img) => img.getAttribute('src')?.startsWith('data:image/png;base64,') && img.naturalWidth > 0),
+    };
+  });
+  report.checks.splitModeWebpAndPngRendered =
+    (await page.textContent('body')).includes('Split Position (60%)') &&
+    splitImgCheck.allLoaded &&
+    splitImgCheck.hasWebp &&
+    splitImgCheck.hasPng;
+  if (!report.checks.splitModeWebpAndPngRendered) {
+    report.splitImgCheck = splitImgCheck;
+    report.initialWebpCheck = initialWebpCheck;
+    report.artifactRequests = [...artifactRequests];
+  }
+
+  await page.getByRole('button', { name: /preview-1\.webp/ }).click();
+  await page.waitForTimeout(300);
+  report.checks.filmstripLazyFetchOnSelect = artifactRequests.includes('preview-step-1');
+
+  await page.getByRole('button', { name: 'Advanced lookup' }).click();
+  await page.waitForTimeout(150);
+  report.checks.advancedLookupExpanded = (await page.getByLabel('Artifact ID').count()) === 1;
+  await page.getByRole('button', { name: 'Hide Advanced lookup' }).click();
   await runAxe(page, 'desktop-run-workbench');
 
   // 5. Ops (Kill switches, Submit Work Order, Connected OAuth)

@@ -3,7 +3,13 @@ import { AppState, Platform } from 'react-native';
 import { create } from '@bufbuild/protobuf';
 import { createClient, type Client } from '@connectrpc/connect';
 import type { Timestamp } from '@bufbuild/protobuf/wkt';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import {
   assertNoSensitiveData,
   createConvergeTransport,
@@ -620,11 +626,118 @@ export function useCommentOnChange() {
   });
 }
 
+export const RUN_ARTIFACT_STALE_TIME_MS = Number.POSITIVE_INFINITY;
+export const RUN_ARTIFACT_GC_TIME_MS = 30_000;
+export const MAX_DECODED_ARTIFACT_FRAMES = 8;
+
+export interface ArtifactFrameLru {
+  touch(key: string): string[];
+  delete(key: string): boolean;
+  clear(): string[];
+  readonly size: number;
+  keys(): string[];
+}
+
+/**
+ * Memory-only LRU tracker for decoded run artifact frames (zero device/browser storage).
+ * Caps retained frames at `maxFrames` (default 8) and returns evicted keys.
+ */
+export function createArtifactFrameLru(
+  maxFrames: number = MAX_DECODED_ARTIFACT_FRAMES,
+): ArtifactFrameLru {
+  const cap = Math.max(1, Math.floor(maxFrames));
+  const keys = new Set<string>();
+  return {
+    touch(key: string) {
+      if (keys.has(key)) {
+        keys.delete(key);
+      }
+      keys.add(key);
+      const evicted: string[] = [];
+      while (keys.size > cap) {
+        const oldest = keys.values().next().value;
+        if (oldest === undefined) {
+          break;
+        }
+        keys.delete(oldest);
+        evicted.push(oldest);
+      }
+      return evicted;
+    },
+    delete(key: string) {
+      return keys.delete(key);
+    },
+    clear() {
+      const removed = Array.from(keys);
+      keys.clear();
+      return removed;
+    },
+    get size() {
+      return keys.size;
+    },
+    keys() {
+      return Array.from(keys);
+    },
+  };
+}
+
+interface WorkflowArtifactScope {
+  lru: ArtifactFrameLru;
+  refCount: number;
+  active: boolean;
+}
+
+const artifactScopeRegistry = new WeakMap<QueryClient, Map<string, WorkflowArtifactScope>>();
+
+function getOrCreateArtifactScope(
+  qc: QueryClient,
+  scopeKey: string,
+): WorkflowArtifactScope {
+  let byWorkflow = artifactScopeRegistry.get(qc);
+  if (!byWorkflow) {
+    byWorkflow = new Map();
+    artifactScopeRegistry.set(qc, byWorkflow);
+  }
+  let scope = byWorkflow.get(scopeKey);
+  if (!scope) {
+    scope = { lru: createArtifactFrameLru(MAX_DECODED_ARTIFACT_FRAMES), refCount: 0, active: true };
+    byWorkflow.set(scopeKey, scope);
+  }
+  return scope;
+}
+
+function getArtifactScope(
+  qc: QueryClient,
+  scopeKey: string,
+): WorkflowArtifactScope | undefined {
+  return artifactScopeRegistry.get(qc)?.get(scopeKey);
+}
+
+function touchAndEvictArtifactFrame(
+  qc: QueryClient,
+  cellUrl: string,
+  sessionEpoch: number,
+  workflowId: string,
+  artifactId: string,
+): void {
+  const scopeKey = `${cellUrl}\0${sessionEpoch}\0${workflowId}`;
+  const scope = getOrCreateArtifactScope(qc, scopeKey);
+  const evicted = scope.lru.touch(artifactId);
+  for (const oldId of evicted) {
+    qc.removeQueries({
+      queryKey: ['runArtifact', cellUrl, sessionEpoch, workflowId, oldId],
+      exact: true,
+    });
+  }
+}
+
 export function useFetchRunArtifact() {
   const client = useConvergeClient();
   const onError = useReportMutationError();
 
   return useMutation({
+    gcTime: RUN_ARTIFACT_GC_TIME_MS,
+    retry: 0,
     mutationFn: async (input: { workflowId: string; artifactId: string }): Promise<RunArtifact> => {
       if (!client) throw new Error('UNAUTHENTICATED: No active cell.');
       const res = await client.getRunArtifact(input);
@@ -634,6 +747,115 @@ export function useFetchRunArtifact() {
       return res.artifact;
     },
     onError,
+  });
+}
+
+/**
+ * RAM-bounded lazy query for a single run artifact frame:
+ * - `staleTime: Infinity` (immutable content-addressed frame bytes)
+ * - `gcTime: 30_000` (overrides global 5m cache retention)
+ * - `retry: 0` (never auto-retry binary payload fetches)
+ * - Shared per-workflow LRU retaining at most 8 decoded frames
+ * - Explicit `queryClient.removeQueries({ queryKey: ['runArtifact', ...prefix, workflowId] })` on unmount
+ */
+export function useRunArtifact(workflowId: string, artifactId: string, enabled = true) {
+  const client = useConvergeClient();
+  const qc = useQueryClient();
+  const [cellUrl, sessionEpoch] = useCellQueryKeyPrefix();
+  const trimmedId = artifactId.trim();
+  const scopeKey = `${cellUrl}\0${sessionEpoch}\0${workflowId}`;
+  const queryKey = ['runArtifact', cellUrl, sessionEpoch, workflowId, trimmedId] as const;
+
+  useEffect(() => {
+    if (!workflowId) {
+      return;
+    }
+    const scope = getOrCreateArtifactScope(qc, scopeKey);
+    scope.refCount += 1;
+    scope.active = true;
+    return () => {
+      const current = getArtifactScope(qc, scopeKey);
+      if (!current) {
+        return;
+      }
+      current.refCount -= 1;
+      if (current.refCount <= 0) {
+        current.active = false;
+        current.lru.clear();
+        artifactScopeRegistry.get(qc)?.delete(scopeKey);
+        qc.removeQueries({ queryKey: ['runArtifact', cellUrl, sessionEpoch, workflowId] });
+      }
+    };
+  }, [qc, cellUrl, sessionEpoch, workflowId, scopeKey]);
+
+  const query = useQuery({
+    queryKey,
+    enabled: Boolean(client && enabled && workflowId && trimmedId),
+    staleTime: RUN_ARTIFACT_STALE_TIME_MS,
+    gcTime: RUN_ARTIFACT_GC_TIME_MS,
+    retry: 0,
+    queryFn: async ({ signal }): Promise<RunArtifact> => {
+      const res = await client!.getRunArtifact(
+        { workflowId, artifactId: trimmedId },
+        { signal },
+      );
+      if (!res.artifact) {
+        throw new Error('Artifact payload was empty.');
+      }
+      const activeScope = getArtifactScope(qc, scopeKey);
+      if (signal.aborted || (activeScope && !activeScope.active)) {
+        queueMicrotask(() => qc.removeQueries({ queryKey, exact: true }));
+        throw new Error('Artifact request cancelled.');
+      }
+      touchAndEvictArtifactFrame(qc, cellUrl, sessionEpoch, workflowId, trimmedId);
+      return res.artifact;
+    },
+  });
+
+  useEffect(() => {
+    if (enabled && workflowId && trimmedId && query.data) {
+      touchAndEvictArtifactFrame(qc, cellUrl, sessionEpoch, workflowId, trimmedId);
+    }
+  }, [qc, cellUrl, sessionEpoch, workflowId, trimmedId, enabled, query.data]);
+
+  return query;
+}
+
+/**
+ * Best-effort lazy loader for optional Playwright DOM-map sidecar JSON.
+ * Shares the `['runArtifact', ...prefix, workflowId]` cleanup key and 30s GC bound
+ * without consuming one of the 8 decoded raster frame LRU slots.
+ */
+export function useRunArtifactSidecar(
+  workflowId: string,
+  previewArtifactId: string,
+  enabled = true,
+) {
+  const client = useConvergeClient();
+  const [cellUrl, sessionEpoch] = useCellQueryKeyPrefix();
+  const trimmedPreviewId = previewArtifactId.trim();
+  const sidecarId = trimmedPreviewId ? `${trimmedPreviewId}.dom-map.json` : '';
+
+  return useQuery({
+    queryKey: ['runArtifact', cellUrl, sessionEpoch, workflowId, sidecarId],
+    enabled: Boolean(client && enabled && workflowId && sidecarId),
+    staleTime: RUN_ARTIFACT_STALE_TIME_MS,
+    gcTime: RUN_ARTIFACT_GC_TIME_MS,
+    retry: 0,
+    queryFn: async ({ signal }): Promise<RunArtifact | null> => {
+      try {
+        const res = await client!.getRunArtifact(
+          { workflowId, artifactId: sidecarId },
+          { signal },
+        );
+        if (res.artifact && res.artifact.contentType.toLowerCase().includes('json')) {
+          return res.artifact;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    },
   });
 }
 
