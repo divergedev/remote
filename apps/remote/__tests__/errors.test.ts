@@ -1,5 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import {
+  bytesToBase64,
   extractConfirmationUrl,
   isTrustedConfirmationUrl,
   parseConvergeError,
@@ -79,5 +80,64 @@ describe('parseConvergeError', () => {
         ),
       ).confirmationUrl,
     ).toBeUndefined();
+  });
+});
+
+describe('bytesToBase64', () => {
+  const originalBtoa = globalThis.btoa;
+
+  afterEach(() => {
+    if (originalBtoa === undefined) {
+      delete (globalThis as { btoa?: typeof globalThis.btoa }).btoa;
+    } else {
+      globalThis.btoa = originalBtoa;
+    }
+  });
+
+  function makePatternBytes(length: number): Uint8Array {
+    const out = new Uint8Array(length);
+    for (let i = 0; i < length; i += 1) {
+      out[i] = (i * 37 + 13) & 0xff;
+    }
+    return out;
+  }
+
+  it('matches RFC 4648 vectors and keeps Web 32 KiB-chunked btoa identical to pure-JS fallback', () => {
+    const encoder = new TextEncoder();
+    const rfcVectors: Array<[string, string]> = [
+      ['', ''],
+      ['f', 'Zg=='],
+      ['fo', 'Zm8='],
+      ['foo', 'Zm9v'],
+      ['foob', 'Zm9vYg=='],
+      ['fooba', 'Zm9vYmE='],
+      ['foobar', 'Zm9vYmFy'],
+    ];
+    for (const [plain, expected] of rfcVectors) {
+      const sample = encoder.encode(plain);
+      globalThis.btoa = originalBtoa;
+      expect(bytesToBase64(sample)).toBe(expected);
+      delete (globalThis as { btoa?: typeof globalThis.btoa }).btoa;
+      expect(bytesToBase64(sample)).toBe(expected);
+    }
+
+    const lengths = [0, 1, 2, 3, 4, 32_767, 32_768, 32_769, 65_537, 100_000];
+    for (const len of lengths) {
+      const sample = makePatternBytes(len);
+
+      // Pure-JS native fallback path (btoa absent)
+      delete (globalThis as { btoa?: typeof globalThis.btoa }).btoa;
+      const pureJsResult = bytesToBase64(sample);
+
+      // Web 32 KiB-chunked btoa path
+      const btoaSpy = jest.fn((bin: string) => originalBtoa(bin));
+      globalThis.btoa = btoaSpy;
+      expect(bytesToBase64(sample)).toBe(pureJsResult);
+      if (len > 0) {
+        expect(btoaSpy).toHaveBeenCalledTimes(1);
+      } else {
+        expect(btoaSpy).not.toHaveBeenCalled();
+      }
+    }
   });
 });

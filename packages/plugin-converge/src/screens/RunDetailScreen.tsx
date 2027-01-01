@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -19,10 +19,11 @@ import {
   useCommentOnChange,
   useCreateReviewThread,
   useEscalateRun,
-  useFetchRunArtifact,
   useProposeFactoryRule,
   usePromoteCell,
   useRedactMissionContent,
+  useRunArtifact,
+  useRunArtifactSidecar,
   useRunDetail,
   useRunDiff,
   useRunAutoMergeExplanation,
@@ -33,6 +34,7 @@ import {
   useVerifyAuditChain,
 } from '../api/queries';
 import { ArchiveMatrix } from '../components/ArchiveMatrix';
+import { ArtifactFilmstrip, selectDefaultArtifacts } from '../components/ArtifactFilmstrip';
 import { DiffViewer } from '../components/DiffViewer';
 import { EscalateRunDialog } from '../components/EscalateRunDialog';
 import { ExplainAutoMergeCard } from '../components/ExplainAutoMergeCard';
@@ -48,7 +50,7 @@ import type {
   EscalateRunResponse,
   ProposeFactoryRuleResponse,
 } from '../gen/converge/v1/mission_pb';
-import type { RunArtifact, VerifyAuditChainResponse } from '../gen/converge/v1/studio_pb';
+import type { VerifyAuditChainResponse } from '../gen/converge/v1/studio_pb';
 import { useTheme } from '@divergedev/remote-core';
 
 const WORKBENCH_TABS = [
@@ -68,12 +70,11 @@ export default function RunWorkbenchScreen() {
 
   const [activeTab, setActiveTab] = useState<TabId>('diff');
   const [loadFullDiff, setLoadFullDiff] = useState(false);
+  const [advancedLookupOpen, setAdvancedLookupOpen] = useState(false);
   const [artifactIdInput, setArtifactIdInput] = useState('preview-shot');
   const [designIdInput, setDesignIdInput] = useState('');
-  const [previewArtifact, setPreviewArtifact] = useState<RunArtifact | undefined>(undefined);
-  const [domMapArtifact, setDomMapArtifact] = useState<RunArtifact | undefined>(undefined);
-  const [designSpecArtifact, setDesignSpecArtifact] = useState<RunArtifact | undefined>(undefined);
-  const [artifactError, setArtifactError] = useState('');
+  const [manualPreviewId, setManualPreviewId] = useState<string | null>(null);
+  const [manualDesignId, setManualDesignId] = useState<string | null>(null);
   const [auditResult, setAuditResult] = useState<VerifyAuditChainResponse | undefined>(undefined);
   const [mergeResult, setMergeResult] = useState<ApproveAndMergeResponse | undefined>(undefined);
   const [ruleResult, setRuleResult] = useState<ProposeFactoryRuleResponse | undefined>(undefined);
@@ -105,13 +106,61 @@ export default function RunWorkbenchScreen() {
   const redactContent = useRedactMissionContent();
   const approveAndMerge = useApproveAndMerge();
   const commentOnChange = useCommentOnChange();
-  const fetchArtifact = useFetchRunArtifact();
   const verifyAudit = useVerifyAuditChain();
   const proposeRule = useProposeFactoryRule();
   const escalateRun = useEscalateRun();
   const createReviewThread = useCreateReviewThread();
   const steerTask = useSteerTask();
   const promoteCell = usePromoteCell();
+
+  useEffect(() => {
+    setAdvancedLookupOpen(false);
+    setManualPreviewId(null);
+    setManualDesignId(null);
+    setArtifactIdInput('preview-shot');
+    setDesignIdInput('');
+  }, [workflowId]);
+
+  const artifactSummaries = detail?.artifacts ?? [];
+  const defaultArtifacts = useMemo(
+    () => selectDefaultArtifacts(artifactSummaries),
+    [artifactSummaries],
+  );
+  const selectedPreviewId = manualPreviewId ?? defaultArtifacts.previewId;
+  const selectedDesignId = manualDesignId ?? defaultArtifacts.designId;
+  const artifactsTabActive = activeTab === 'artifacts';
+
+  const previewQuery = useRunArtifact(workflowId, selectedPreviewId, artifactsTabActive);
+  const designQuery = useRunArtifact(workflowId, selectedDesignId, artifactsTabActive);
+  const previewCandidate = previewQuery.data;
+  const designCandidate = designQuery.data;
+  const previewContentType = previewCandidate?.contentType ?? '';
+  const designContentType = designCandidate?.contentType ?? '';
+  const previewIsRaster = isRasterArtifact(previewCandidate);
+  const designIsRaster = isRasterArtifact(designCandidate);
+  const previewArtifact = previewIsRaster ? previewCandidate : undefined;
+  const designSpecArtifact = designIsRaster ? designCandidate : undefined;
+  const domMapQuery = useRunArtifactSidecar(
+    workflowId,
+    selectedPreviewId,
+    artifactsTabActive && Boolean(previewArtifact),
+  );
+  const domMapArtifact = domMapQuery.data ?? undefined;
+
+  const artifactError =
+    previewCandidate && !previewIsRaster
+      ? `Rejected non-raster artifact type "${previewContentType}". Only image/png and image/webp are allowed.`
+      : designCandidate && !designIsRaster
+        ? `Rejected non-raster artifact type "${designContentType}". Only image/png and image/webp are allowed.`
+        : previewQuery.error
+          ? previewQuery.error instanceof Error
+            ? previewQuery.error.message
+            : String(previewQuery.error)
+          : designQuery.error
+            ? designQuery.error instanceof Error
+              ? designQuery.error.message
+              : String(designQuery.error)
+            : '';
 
   const summary = detail?.summary;
   const capabilities = identity?.capabilities;
@@ -210,34 +259,37 @@ export default function RunWorkbenchScreen() {
   const previewUrl = summary?.previewUrl ?? '';
   const allEvents = events.length > 0 ? events : detail?.recentEvents ?? [];
 
-  const handleLoadArtifact = async (target: 'preview' | 'design', idVal: string) => {
-    setArtifactError('');
-    try {
-      const art = await fetchArtifact.mutateAsync({ workflowId, artifactId: idVal.trim() });
-      const contentType = art.contentType;
-      if (!isRasterArtifact(art)) {
-        setArtifactError(`Rejected non-raster artifact type "${contentType}". Only image/png and image/webp are allowed.`);
-        return;
-      }
-      if (target === 'preview') {
-        setPreviewArtifact(art);
-        // Best-effort auto-pairing of optional Playwright DOM-map sidecar.
-        const sidecarId = `${idVal.trim()}.dom-map.json`;
-        try {
-          const sidecar = await fetchArtifact.mutateAsync({ workflowId, artifactId: sidecarId });
-          if (sidecar.contentType.toLowerCase().includes('json')) {
-            setDomMapArtifact(sidecar);
-          } else {
-            setDomMapArtifact(undefined);
-          }
-        } catch {
-          setDomMapArtifact(undefined);
-        }
+  const handleSelectFilmstripArtifact = (target: 'preview' | 'design', idVal: string) => {
+    const trimmed = idVal.trim();
+    if (!trimmed) {
+      return;
+    }
+    if (target === 'preview') {
+      setArtifactIdInput(trimmed);
+      setManualPreviewId(trimmed);
+    } else {
+      setDesignIdInput(trimmed);
+      setManualDesignId(trimmed);
+    }
+  };
+
+  const handleLoadArtifact = (target: 'preview' | 'design', idVal: string) => {
+    const trimmed = idVal.trim();
+    if (!trimmed) {
+      return;
+    }
+    if (target === 'preview') {
+      if (selectedPreviewId === trimmed) {
+        void previewQuery.refetch();
       } else {
-        setDesignSpecArtifact(art);
+        setManualPreviewId(trimmed);
       }
-    } catch (err) {
-      setArtifactError(err instanceof Error ? err.message : String(err));
+    } else {
+      if (selectedDesignId === trimmed) {
+        void designQuery.refetch();
+      } else {
+        setManualDesignId(trimmed);
+      }
     }
   };
 
@@ -670,60 +722,95 @@ export default function RunWorkbenchScreen() {
 
       {activeTab === 'artifacts' ? (
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>Artifacts & Visual Comparator</Text>
-          <Text style={[styles.meta, { color: theme.textMuted }]}>
-            Screenshots load strictly on demand (PNG/WebP only).
-          </Text>
-
-          <View style={styles.artifactForm}>
-            <View style={styles.artifactField}>
-              <Text style={[styles.meta, { color: theme.text }]}>Artifact ID (PNG/WebP only)</Text>
-              <TextInput
-                {...ZERO_PHI_TEXT_INPUT_PROPS}
-                value={artifactIdInput}
-                onChangeText={setArtifactIdInput}
-                autoCapitalize="none"
-                accessibilityLabel="Artifact ID"
-                style={[styles.input, { borderColor: theme.border, color: theme.text }]}
-              />
+          <View style={styles.row}>
+            <View style={{ gap: 2, flex: 1, minWidth: 200 }}>
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>Artifacts & Visual Comparator</Text>
+              <Text style={[styles.meta, { color: theme.textMuted }]}>
+                Screenshots load lazily on demand (PNG/WebP only, max 8 decoded frames in RAM).
+              </Text>
             </View>
             <Pressable
               accessibilityRole="button"
-              disabled={fetchArtifact.isPending || !artifactIdInput.trim()}
-              onPress={() => void handleLoadArtifact('preview', artifactIdInput)}
-              style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+              accessibilityState={{ expanded: advancedLookupOpen }}
+              onPress={() => setAdvancedLookupOpen((prev) => !prev)}
+              style={[styles.secondaryBtn, { borderColor: theme.border }]}
             >
-              <Text style={{ color: theme.primaryText, fontWeight: '700', fontSize: 13 }}>
-                Load Artifact
+              <Text style={{ color: theme.text, fontWeight: '600', fontSize: 13 }}>
+                {advancedLookupOpen ? 'Hide Advanced lookup' : 'Advanced lookup'}
               </Text>
             </Pressable>
           </View>
 
-          <View style={styles.artifactForm}>
-            <View style={styles.artifactField}>
-              <Text style={[styles.meta, { color: theme.text }]}>Design Spec ID (PNG/WebP)</Text>
-              <TextInput
-                {...ZERO_PHI_TEXT_INPUT_PROPS}
-                value={designIdInput}
-                onChangeText={setDesignIdInput}
-                placeholder="design-spec-shot"
-                placeholderTextColor={theme.textMuted}
-                autoCapitalize="none"
-                accessibilityLabel="Design Spec ID"
-                style={[styles.input, { borderColor: theme.border, color: theme.text }]}
-              />
+          {artifactSummaries.length > 0 ? (
+            <ArtifactFilmstrip
+              artifacts={artifactSummaries}
+              selectedPreviewId={selectedPreviewId}
+              selectedDesignId={selectedDesignId}
+              onSelectArtifact={handleSelectFilmstripArtifact}
+            />
+          ) : (
+            <Text style={[styles.meta, { color: theme.textMuted }]}>
+              No artifact summaries recorded for this run yet. Use Advanced lookup to fetch by artifact ID.
+            </Text>
+          )}
+
+          {advancedLookupOpen ? (
+            <View style={{ gap: 8 }}>
+              <View style={styles.artifactForm}>
+                <View style={styles.artifactField}>
+                  <Text style={[styles.meta, { color: theme.text }]}>Artifact ID (PNG/WebP only)</Text>
+                  <TextInput
+                    {...ZERO_PHI_TEXT_INPUT_PROPS}
+                    value={artifactIdInput}
+                    onChangeText={setArtifactIdInput}
+                    autoCapitalize="none"
+                    accessibilityLabel="Artifact ID"
+                    style={[styles.input, { borderColor: theme.border, color: theme.text }]}
+                  />
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={previewQuery.isFetching || !artifactIdInput.trim()}
+                  onPress={() => handleLoadArtifact('preview', artifactIdInput)}
+                  style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+                >
+                  <Text style={{ color: theme.primaryText, fontWeight: '700', fontSize: 13 }}>
+                    Load Artifact
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.artifactForm}>
+                <View style={styles.artifactField}>
+                  <Text style={[styles.meta, { color: theme.text }]}>Design Spec ID (PNG/WebP)</Text>
+                  <TextInput
+                    {...ZERO_PHI_TEXT_INPUT_PROPS}
+                    value={designIdInput}
+                    onChangeText={setDesignIdInput}
+                    placeholder="design-spec-shot"
+                    placeholderTextColor={theme.textMuted}
+                    autoCapitalize="none"
+                    accessibilityLabel="Design Spec ID"
+                    style={[styles.input, { borderColor: theme.border, color: theme.text }]}
+                  />
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={designQuery.isFetching || !designIdInput.trim()}
+                  onPress={() => handleLoadArtifact('design', designIdInput)}
+                  style={[styles.secondaryBtn, { borderColor: theme.primary }]}
+                >
+                  <Text style={{ color: theme.primary, fontWeight: '600', fontSize: 13 }}>
+                    Load Design Spec
+                  </Text>
+                </Pressable>
+              </View>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              disabled={fetchArtifact.isPending || !designIdInput.trim()}
-              onPress={() => void handleLoadArtifact('design', designIdInput)}
-              style={[styles.secondaryBtn, { borderColor: theme.primary }]}
-            >
-              <Text style={{ color: theme.primary, fontWeight: '600', fontSize: 13 }}>
-                Load Design Spec
-              </Text>
-            </Pressable>
-          </View>
+          ) : null}
+
+          {previewQuery.isFetching || designQuery.isFetching ? (
+            <ActivityIndicator size="small" color={theme.primary} />
+          ) : null}
 
           {artifactError ? (
             <View

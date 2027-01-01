@@ -228,12 +228,20 @@ export function VisualComparator({
 
   const hasDesign = isRasterArtifact(designSpecArtifact);
   const hasPreview = isRasterArtifact(previewArtifact);
-  const previewSrc = hasPreview
-    ? `data:${previewArtifact.contentType};base64,${bytesToBase64(previewArtifact.data)}`
-    : '';
-  const designSrc = hasDesign
-    ? `data:${designSpecArtifact.contentType};base64,${bytesToBase64(designSpecArtifact.data)}`
-    : '';
+  const previewSrc = useMemo(
+    () =>
+      isRasterArtifact(previewArtifact)
+        ? `data:${previewArtifact.contentType};base64,${bytesToBase64(previewArtifact.data)}`
+        : '',
+    [previewArtifact?.artifactId, previewArtifact?.sha256, previewArtifact?.data],
+  );
+  const designSrc = useMemo(
+    () =>
+      isRasterArtifact(designSpecArtifact)
+        ? `data:${designSpecArtifact.contentType};base64,${bytesToBase64(designSpecArtifact.data)}`
+        : '',
+    [designSpecArtifact?.artifactId, designSpecArtifact?.sha256, designSpecArtifact?.data],
+  );
 
   const anchorRef = formatAnchorRef(previewArtifact?.artifactId, pinX, pinY);
   const baseStageHeight = Platform.OS === 'web' ? 480 : 220;

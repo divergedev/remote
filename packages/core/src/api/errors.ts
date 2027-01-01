@@ -275,14 +275,9 @@ export function parseConvergeError(
 }
 
 const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const BASE64_CHUNK_BYTES = 32 * 1024; // 32 KiB chunks avoid argument-count/stack limits on Web
 
-/**
- * Pure-JS base64 encoder (no Node Buffer dependency; identical across Hermes, Chromium, and WebKit).
- */
-export function bytesToBase64(bytes: Uint8Array): string {
-  if (bytes.length === 0) {
-    return '';
-  }
+function bytesToBase64PureJs(bytes: Uint8Array): string {
   const chunks: string[] = [];
   for (let i = 0; i < bytes.length; i += 3) {
     const b0 = bytes[i];
@@ -299,4 +294,24 @@ export function bytesToBase64(bytes: Uint8Array): string {
     );
   }
   return chunks.join('');
+}
+
+/**
+ * Encodes bytes to base64 without Node Buffer dependency.
+ * Uses 32 KiB-chunked String.fromCharCode -> btoa() on Web to avoid large per-byte
+ * string-array allocations, keeping the pure-JS fallback on native runtimes.
+ */
+export function bytesToBase64(bytes: Uint8Array): string {
+  if (bytes.length === 0) {
+    return '';
+  }
+  if (typeof globalThis.btoa === 'function') {
+    const parts: string[] = [];
+    for (let i = 0; i < bytes.length; i += BASE64_CHUNK_BYTES) {
+      const chunk = bytes.subarray(i, Math.min(i + BASE64_CHUNK_BYTES, bytes.length));
+      parts.push(String.fromCharCode(...chunk));
+    }
+    return globalThis.btoa(parts.join(''));
+  }
+  return bytesToBase64PureJs(bytes);
 }

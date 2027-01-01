@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file converge/v1/holdout.proto.
  */
 export const file_converge_v1_holdout: GenFile = /*@__PURE__*/
-  fileDesc("Chljb252ZXJnZS92MS9ob2xkb3V0LnByb3RvEgtjb252ZXJnZS52MSKKAQoVU2lnbmVkSG9sZG91dEVudmVsb3BlEhYKDnNjaGVtYV92ZXJzaW9uGAEgASgNEhQKDHBheWxvYWRfdHlwZRgCIAEoCRIPCgdwYXlsb2FkGAMgASgMEjIKCnNpZ25hdHVyZXMYBCADKAsyHi5jb252ZXJnZS52MS5FbnZlbG9wZVNpZ25hdHVyZSJDChFFbnZlbG9wZVNpZ25hdHVyZRIOCgZrZXlfaWQYASABKAkSEQoJYWxnb3JpdGhtGAIgASgJEgsKA3NpZxgDIAEoDCIsCg1Ib2xkb3V0SGVhZGVyEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAkibAoQSG9sZG91dEFzc2VydGlvbhIXCg1leHBlY3Rfc3RhdHVzGAEgASgNSAASGwoRcmVxdWlyZV9zdWJzdHJpbmcYAiABKAlIABIaChBmb3JiaWRfc3Vic3RyaW5nGAMgASgJSABCBgoEa2luZCKqAQoRSG9sZG91dFByb3ZlbmFuY2USGQoRZ2l0bGFiX3Byb2plY3RfaWQYASABKAkSGwoTZ2l0bGFiX3Byb2plY3RfcGF0aBgCIAEoCRISCgpjb21taXRfc2hhGAMgASgJEgsKA3JlZhgEIAEoCRIOCgZtcl9paWQYBSABKAkSLAoIYnVpbHRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIrgCCg9Ib2xkb3V0U2NlbmFyaW8SCgoCaWQYASABKAkSFAoMcmVwb19wYXR0ZXJuGAIgASgJEicKBm1ldGhvZBgDIAEoDjIXLmNvbnZlcmdlLnYxLkh0dHBNZXRob2QSDAoEcGF0aBgEIAEoCRIrCgdoZWFkZXJzGAUgAygLMhouY29udmVyZ2UudjEuSG9sZG91dEhlYWRlchIMCgRib2R5GAYgASgMEi4KC21heF9sYXRlbmN5GAcgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEi4KDGF1dGhfcHJvZmlsZRgIIAEoDjIYLmNvbnZlcmdlLnYxLkF1dGhQcm9maWxlEjEKCmFzc2VydGlvbnMYCSADKAsyHS5jb252ZXJnZS52MS5Ib2xkb3V0QXNzZXJ0aW9uIu0BCg1Ib2xkb3V0QnVuZGxlEhYKDnNjaGVtYV92ZXJzaW9uGAEgASgNEg0KBXN1aXRlGAIgASgJEg4KBnNlbXZlchgDIAEoCRIsCgt0YXJnZXRfbW9kZRgEIAEoDjIXLmNvbnZlcmdlLnYxLlRhcmdldE1vZGUSEgoKdGFyZ2V0X3VybBgFIAEoCRIvCglzY2VuYXJpb3MYBiADKAsyHC5jb252ZXJnZS52MS5Ib2xkb3V0U2NlbmFyaW8SMgoKcHJvdmVuYW5jZRgHIAEoCzIeLmNvbnZlcmdlLnYxLkhvbGRvdXRQcm92ZW5hbmNlIlwKEFBpbm5lZEhvbGRvdXRSZWYSEgoKYnVuZGxlX3JlZhgBIAEoCRIVCg1idW5kbGVfc2hhMjU2GAIgASgJEg0KBXN1aXRlGAMgASgJEg4KBnNlbXZlchgEIAEoCSpmCgpUYXJnZXRNb2RlEhsKF1RBUkdFVF9NT0RFX1VOU1BFQ0lGSUVEEAASGgoWVEFSR0VUX01PREVfU1RBVElDX1VSTBABEh8KG1RBUkdFVF9NT0RFX0RZTkFNSUNfUFJFVklFVxACKq4BCgpIdHRwTWV0aG9kEhsKF0hUVFBfTUVUSE9EX1VOU1BFQ0lGSUVEEAASEwoPSFRUUF9NRVRIT0RfR0VUEAESFAoQSFRUUF9NRVRIT0RfUE9TVBACEhMKD0hUVFBfTUVUSE9EX1BVVBADEhUKEUhUVFBfTUVUSE9EX1BBVENIEAQSFgoSSFRUUF9NRVRIT0RfREVMRVRFEAUSFAoQSFRUUF9NRVRIT0RfSEVBRBAGKmYKC0F1dGhQcm9maWxlEhwKGEFVVEhfUFJPRklMRV9VTlNQRUNJRklFRBAAEhUKEUFVVEhfUFJPRklMRV9OT05FEAESIgoeQVVUSF9QUk9GSUxFX0NSRURFTlRJQUxfQlJPS0VSEAJCO1o5Z2l0aHViLmNvbS9kaXZlcmdlZGV2L2NvbnZlcmdlL2dlbi9jb252ZXJnZS92MTtjb252ZXJnZXYxYgZwcm90bzM", [file_google_protobuf_duration, file_google_protobuf_timestamp]);
+  fileDesc("Chljb252ZXJnZS92MS9ob2xkb3V0LnByb3RvEgtjb252ZXJnZS52MSKKAQoVU2lnbmVkSG9sZG91dEVudmVsb3BlEhYKDnNjaGVtYV92ZXJzaW9uGAEgASgNEhQKDHBheWxvYWRfdHlwZRgCIAEoCRIPCgdwYXlsb2FkGAMgASgMEjIKCnNpZ25hdHVyZXMYBCADKAsyHi5jb252ZXJnZS52MS5FbnZlbG9wZVNpZ25hdHVyZSJDChFFbnZlbG9wZVNpZ25hdHVyZRIOCgZrZXlfaWQYASABKAkSEQoJYWxnb3JpdGhtGAIgASgJEgsKA3NpZxgDIAEoDCIsCg1Ib2xkb3V0SGVhZGVyEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAkibAoQSG9sZG91dEFzc2VydGlvbhIXCg1leHBlY3Rfc3RhdHVzGAEgASgNSAASGwoRcmVxdWlyZV9zdWJzdHJpbmcYAiABKAlIABIaChBmb3JiaWRfc3Vic3RyaW5nGAMgASgJSABCBgoEa2luZCKqAQoRSG9sZG91dFByb3ZlbmFuY2USGQoRZ2l0bGFiX3Byb2plY3RfaWQYASABKAkSGwoTZ2l0bGFiX3Byb2plY3RfcGF0aBgCIAEoCRISCgpjb21taXRfc2hhGAMgASgJEgsKA3JlZhgEIAEoCRIOCgZtcl9paWQYBSABKAkSLAoIYnVpbHRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIkIKEEhlYWRlckV4dHJhY3Rpb24SEwoLaGVhZGVyX25hbWUYASABKAkSGQoRbGFzdF9wYXRoX3NlZ21lbnQYAiABKAgidgoSVmFyaWFibGVFeHRyYWN0aW9uEhAKCHZhcl9uYW1lGAEgASgJEhMKCWpzb25fcGF0aBgCIAEoCUgAEi8KBmhlYWRlchgDIAEoCzIdLmNvbnZlcmdlLnYxLkhlYWRlckV4dHJhY3Rpb25IAEIICgZzb3VyY2UilQIKCEh0dHBTdGVwEicKBm1ldGhvZBgBIAEoDjIXLmNvbnZlcmdlLnYxLkh0dHBNZXRob2QSDAoEcGF0aBgCIAEoCRIrCgdoZWFkZXJzGAMgAygLMhouY29udmVyZ2UudjEuSG9sZG91dEhlYWRlchIMCgRib2R5GAQgASgMEi4KC21heF9sYXRlbmN5GAUgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEjEKCmFzc2VydGlvbnMYBiADKAsyHS5jb252ZXJnZS52MS5Ib2xkb3V0QXNzZXJ0aW9uEjQKC2V4dHJhY3Rpb25zGAcgAygLMh8uY29udmVyZ2UudjEuVmFyaWFibGVFeHRyYWN0aW9uIpEBChFXYWl0Q29uZGl0aW9uU3RlcBIjCgRwb2xsGAEgASgLMhUuY29udmVyZ2UudjEuSHR0cFN0ZXASKwoIaW50ZXJ2YWwYAiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SKgoHdGltZW91dBgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbiKIAQoLSG9sZG91dFN0ZXASCgoCaWQYASABKAkSJQoEaHR0cBgCIAEoCzIVLmNvbnZlcmdlLnYxLkh0dHBTdGVwSAASOAoOd2FpdF9jb25kaXRpb24YAyABKAsyHi5jb252ZXJnZS52MS5XYWl0Q29uZGl0aW9uU3RlcEgAQgYKBGtpbmRKBAgEEAUi4QIKD0hvbGRvdXRTY2VuYXJpbxIKCgJpZBgBIAEoCRIUCgxyZXBvX3BhdHRlcm4YAiABKAkSJwoGbWV0aG9kGAMgASgOMhcuY29udmVyZ2UudjEuSHR0cE1ldGhvZBIMCgRwYXRoGAQgASgJEisKB2hlYWRlcnMYBSADKAsyGi5jb252ZXJnZS52MS5Ib2xkb3V0SGVhZGVyEgwKBGJvZHkYBiABKAwSLgoLbWF4X2xhdGVuY3kYByABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SLgoMYXV0aF9wcm9maWxlGAggASgOMhguY29udmVyZ2UudjEuQXV0aFByb2ZpbGUSMQoKYXNzZXJ0aW9ucxgJIAMoCzIdLmNvbnZlcmdlLnYxLkhvbGRvdXRBc3NlcnRpb24SJwoFc3RlcHMYCiADKAsyGC5jb252ZXJnZS52MS5Ib2xkb3V0U3RlcCLtAQoNSG9sZG91dEJ1bmRsZRIWCg5zY2hlbWFfdmVyc2lvbhgBIAEoDRINCgVzdWl0ZRgCIAEoCRIOCgZzZW12ZXIYAyABKAkSLAoLdGFyZ2V0X21vZGUYBCABKA4yFy5jb252ZXJnZS52MS5UYXJnZXRNb2RlEhIKCnRhcmdldF91cmwYBSABKAkSLwoJc2NlbmFyaW9zGAYgAygLMhwuY29udmVyZ2UudjEuSG9sZG91dFNjZW5hcmlvEjIKCnByb3ZlbmFuY2UYByABKAsyHi5jb252ZXJnZS52MS5Ib2xkb3V0UHJvdmVuYW5jZSJcChBQaW5uZWRIb2xkb3V0UmVmEhIKCmJ1bmRsZV9yZWYYASABKAkSFQoNYnVuZGxlX3NoYTI1NhgCIAEoCRINCgVzdWl0ZRgDIAEoCRIOCgZzZW12ZXIYBCABKAkqZgoKVGFyZ2V0TW9kZRIbChdUQVJHRVRfTU9ERV9VTlNQRUNJRklFRBAAEhoKFlRBUkdFVF9NT0RFX1NUQVRJQ19VUkwQARIfChtUQVJHRVRfTU9ERV9EWU5BTUlDX1BSRVZJRVcQAiquAQoKSHR0cE1ldGhvZBIbChdIVFRQX01FVEhPRF9VTlNQRUNJRklFRBAAEhMKD0hUVFBfTUVUSE9EX0dFVBABEhQKEEhUVFBfTUVUSE9EX1BPU1QQAhITCg9IVFRQX01FVEhPRF9QVVQQAxIVChFIVFRQX01FVEhPRF9QQVRDSBAEEhYKEkhUVFBfTUVUSE9EX0RFTEVURRAFEhQKEEhUVFBfTUVUSE9EX0hFQUQQBipmCgtBdXRoUHJvZmlsZRIcChhBVVRIX1BST0ZJTEVfVU5TUEVDSUZJRUQQABIVChFBVVRIX1BST0ZJTEVfTk9ORRABEiIKHkFVVEhfUFJPRklMRV9DUkVERU5USUFMX0JST0tFUhACQjtaOWdpdGh1Yi5jb20vZGl2ZXJnZWRldi9jb252ZXJnZS9nZW4vY29udmVyZ2UvdjE7Y29udmVyZ2V2MWIGcHJvdG8z", [file_google_protobuf_duration, file_google_protobuf_timestamp]);
 
 /**
  * @generated from message converge.v1.SignedHoldoutEnvelope
@@ -173,6 +173,190 @@ export const HoldoutProvenanceSchema: GenMessage<HoldoutProvenance> = /*@__PURE_
   messageDesc(file_converge_v1_holdout, 4);
 
 /**
+ * @generated from message converge.v1.HeaderExtraction
+ */
+export type HeaderExtraction = Message<"converge.v1.HeaderExtraction"> & {
+  /**
+   * closed: location | etag | x-request-id | x-correlation-id
+   *
+   * @generated from field: string header_name = 1;
+   */
+  headerName: string;
+
+  /**
+   * REQUIRED true when header_name == "location"
+   *
+   * @generated from field: bool last_path_segment = 2;
+   */
+  lastPathSegment: boolean;
+};
+
+/**
+ * Describes the message converge.v1.HeaderExtraction.
+ * Use `create(HeaderExtractionSchema)` to create a new message.
+ */
+export const HeaderExtractionSchema: GenMessage<HeaderExtraction> = /*@__PURE__*/
+  messageDesc(file_converge_v1_holdout, 5);
+
+/**
+ * @generated from message converge.v1.VariableExtraction
+ */
+export type VariableExtraction = Message<"converge.v1.VariableExtraction"> & {
+  /**
+   * ^[a-z][a-z0-9_]{0,31}$
+   *
+   * @generated from field: string var_name = 1;
+   */
+  varName: string;
+
+  /**
+   * @generated from oneof converge.v1.VariableExtraction.source
+   */
+  source: {
+    /**
+     * ^\$(?:\.[A-Za-z_][A-Za-z0-9_-]*|\[[0-9]{1,4}\]){1,16}$
+     *
+     * @generated from field: string json_path = 2;
+     */
+    value: string;
+    case: "jsonPath";
+  } | {
+    /**
+     * @generated from field: converge.v1.HeaderExtraction header = 3;
+     */
+    value: HeaderExtraction;
+    case: "header";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message converge.v1.VariableExtraction.
+ * Use `create(VariableExtractionSchema)` to create a new message.
+ */
+export const VariableExtractionSchema: GenMessage<VariableExtraction> = /*@__PURE__*/
+  messageDesc(file_converge_v1_holdout, 6);
+
+/**
+ * @generated from message converge.v1.HttpStep
+ */
+export type HttpStep = Message<"converge.v1.HttpStep"> & {
+  /**
+   * @generated from field: converge.v1.HttpMethod method = 1;
+   */
+  method: HttpMethod;
+
+  /**
+   * @generated from field: string path = 2;
+   */
+  path: string;
+
+  /**
+   * @generated from field: repeated converge.v1.HoldoutHeader headers = 3;
+   */
+  headers: HoldoutHeader[];
+
+  /**
+   * @generated from field: bytes body = 4;
+   */
+  body: Uint8Array;
+
+  /**
+   * @generated from field: google.protobuf.Duration max_latency = 5;
+   */
+  maxLatency?: Duration | undefined;
+
+  /**
+   * @generated from field: repeated converge.v1.HoldoutAssertion assertions = 6;
+   */
+  assertions: HoldoutAssertion[];
+
+  /**
+   * max 4/step, 8/scenario
+   *
+   * @generated from field: repeated converge.v1.VariableExtraction extractions = 7;
+   */
+  extractions: VariableExtraction[];
+};
+
+/**
+ * Describes the message converge.v1.HttpStep.
+ * Use `create(HttpStepSchema)` to create a new message.
+ */
+export const HttpStepSchema: GenMessage<HttpStep> = /*@__PURE__*/
+  messageDesc(file_converge_v1_holdout, 7);
+
+/**
+ * max 2/scenario
+ *
+ * @generated from message converge.v1.WaitConditionStep
+ */
+export type WaitConditionStep = Message<"converge.v1.WaitConditionStep"> & {
+  /**
+   * GET or HEAD only; <= 4 extractions
+   *
+   * @generated from field: converge.v1.HttpStep poll = 1;
+   */
+  poll?: HttpStep | undefined;
+
+  /**
+   * [1s..15s]
+   *
+   * @generated from field: google.protobuf.Duration interval = 2;
+   */
+  interval?: Duration | undefined;
+
+  /**
+   * [5s..120s]
+   *
+   * @generated from field: google.protobuf.Duration timeout = 3;
+   */
+  timeout?: Duration | undefined;
+};
+
+/**
+ * Describes the message converge.v1.WaitConditionStep.
+ * Use `create(WaitConditionStepSchema)` to create a new message.
+ */
+export const WaitConditionStepSchema: GenMessage<WaitConditionStep> = /*@__PURE__*/
+  messageDesc(file_converge_v1_holdout, 8);
+
+/**
+ * @generated from message converge.v1.HoldoutStep
+ */
+export type HoldoutStep = Message<"converge.v1.HoldoutStep"> & {
+  /**
+   * ^[a-z0-9][a-z0-9._-]{1,62}$
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from oneof converge.v1.HoldoutStep.kind
+   */
+  kind: {
+    /**
+     * @generated from field: converge.v1.HttpStep http = 2;
+     */
+    value: HttpStep;
+    case: "http";
+  } | {
+    /**
+     * @generated from field: converge.v1.WaitConditionStep wait_condition = 3;
+     */
+    value: WaitConditionStep;
+    case: "waitCondition";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message converge.v1.HoldoutStep.
+ * Use `create(HoldoutStepSchema)` to create a new message.
+ */
+export const HoldoutStepSchema: GenMessage<HoldoutStep> = /*@__PURE__*/
+  messageDesc(file_converge_v1_holdout, 9);
+
+/**
  * @generated from message converge.v1.HoldoutScenario
  */
 export type HoldoutScenario = Message<"converge.v1.HoldoutScenario"> & {
@@ -220,6 +404,11 @@ export type HoldoutScenario = Message<"converge.v1.HoldoutScenario"> & {
    * @generated from field: repeated converge.v1.HoldoutAssertion assertions = 9;
    */
   assertions: HoldoutAssertion[];
+
+  /**
+   * @generated from field: repeated converge.v1.HoldoutStep steps = 10;
+   */
+  steps: HoldoutStep[];
 };
 
 /**
@@ -227,7 +416,7 @@ export type HoldoutScenario = Message<"converge.v1.HoldoutScenario"> & {
  * Use `create(HoldoutScenarioSchema)` to create a new message.
  */
 export const HoldoutScenarioSchema: GenMessage<HoldoutScenario> = /*@__PURE__*/
-  messageDesc(file_converge_v1_holdout, 5);
+  messageDesc(file_converge_v1_holdout, 10);
 
 /**
  * @generated from message converge.v1.HoldoutBundle
@@ -274,7 +463,7 @@ export type HoldoutBundle = Message<"converge.v1.HoldoutBundle"> & {
  * Use `create(HoldoutBundleSchema)` to create a new message.
  */
 export const HoldoutBundleSchema: GenMessage<HoldoutBundle> = /*@__PURE__*/
-  messageDesc(file_converge_v1_holdout, 6);
+  messageDesc(file_converge_v1_holdout, 11);
 
 /**
  * @generated from message converge.v1.PinnedHoldoutRef
@@ -306,7 +495,7 @@ export type PinnedHoldoutRef = Message<"converge.v1.PinnedHoldoutRef"> & {
  * Use `create(PinnedHoldoutRefSchema)` to create a new message.
  */
 export const PinnedHoldoutRefSchema: GenMessage<PinnedHoldoutRef> = /*@__PURE__*/
-  messageDesc(file_converge_v1_holdout, 7);
+  messageDesc(file_converge_v1_holdout, 12);
 
 /**
  * @generated from enum converge.v1.TargetMode

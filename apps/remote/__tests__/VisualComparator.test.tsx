@@ -194,4 +194,55 @@ describe('VisualComparator', () => {
       elementLabel: 'Save Changes',
     });
   });
+
+  it('memoizes previewSrc and designSrc across Split toggles and slider moves', async () => {
+    const spy = jest.spyOn(globalThis, 'btoa');
+    const preview = create(RunArtifactSchema, {
+      artifactId: 'preview-webp',
+      name: 'preview.webp',
+      contentType: 'image/webp',
+      sha256: 'hash-1',
+      data: TINY_PNG,
+    });
+    const design = create(RunArtifactSchema, {
+      artifactId: 'design-png',
+      name: 'design.png',
+      contentType: 'image/png',
+      sha256: 'hash-design',
+      data: TINY_PNG,
+    });
+
+    const rendered = await render(
+      <VisualComparator
+        workflowId="wf-memo"
+        previewArtifact={preview}
+        designSpecArtifact={design}
+        loading={false}
+      />,
+    );
+    expect(spy).toHaveBeenCalledTimes(2);
+
+    await fireEvent.press(rendered.getByText('Split'));
+    await fireEvent.press(rendered.getByLabelText('Increase split position by 10 percent'));
+    await fireEvent.press(rendered.getByLabelText('Decrease split position by 10 percent'));
+    expect(spy).toHaveBeenCalledTimes(2);
+
+    const updatedPreview = create(RunArtifactSchema, {
+      artifactId: 'preview-webp',
+      name: 'preview.webp',
+      contentType: 'image/webp',
+      sha256: 'hash-2',
+      data: new Uint8Array([1, 2, 3, 4]),
+    });
+    await rendered.rerender(
+      <VisualComparator
+        workflowId="wf-memo"
+        previewArtifact={updatedPreview}
+        designSpecArtifact={design}
+        loading={false}
+      />,
+    );
+    expect(spy).toHaveBeenCalledTimes(3);
+    spy.mockRestore();
+  });
 });
